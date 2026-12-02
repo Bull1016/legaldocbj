@@ -74,10 +74,8 @@ export default async function AdminRequestsPage() {
                     <StatusBadge status={req.status} />
                   </TableCell>
                   <TableCell className="pr-6 text-right">
-                    <Button asChild size="sm" variant="outline" className="gap-1.5 h-8">
-                      <Link href={`/admin/demandes/${req.id}`}>
-                        <Eye className="h-3.5 w-3.5" /> Gérer
-                      </Link>
+                    <Button size="sm" variant="outline" className="gap-1.5 h-8" nativeButton={false} render={<Link href={`/admin/demandes/${req.id}`} />}>
+                      <Eye className="h-3.5 w-3.5" /> Gérer
                     </Button>
                   </TableCell>
                 </TableRow>

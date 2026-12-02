@@ -1,6 +1,8 @@
 import { db } from "@/lib/db"
 import { auditLog } from "@/lib/db/schema"
 
+type DatabaseClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
+
 export async function createAuditLog({
   actorId,
   actorName,
@@ -19,10 +21,10 @@ export async function createAuditLog({
   entityId?: string | number | null
   details?: Record<string, unknown> | string | null
   ipAddress?: string | null
-}) {
+}, database: DatabaseClient = db) {
   try {
     const detailsStr = details === null ? null : typeof details === "object" ? JSON.stringify(details) : details
-    await db.insert(auditLog).values({
+    await database.insert(auditLog).values({
       actorId,
       actorName: actorName || "Utilisateur",
       actorRole,

@@ -30,7 +30,7 @@ export async function createSubscriptionPaymentAction(planId: string) {
   // Validate configuration before any persistence or external request.
   getFedaPayConfig()
 
-  const result = await db.transaction(async (tx) => {
+  const pendingSubscription = await db.transaction(async (tx) => {
     // Serialize company/subscription creation for this user across instances.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`subscription:${user.id}`}))`)
 
@@ -71,14 +71,17 @@ export async function createSubscriptionPaymentAction(planId: string) {
         .returning()
     }
 
-    return createFedaPayTransaction({
-      userId: user.id,
-      userEmail: user.email,
-      userName: user.name,
-      subscriptionId: pendingSubscription.id,
-      amount: pendingSubscription.price,
-      description: `Abonnement LegalDoc BJ - Plan ${pendingSubscription.plan.toUpperCase()}`,
-    }, tx)
+    return pendingSubscription
+  })
+
+  // Appels FedaPay hors transaction SQL (verrou propre au paiement dans createFedaPayTransaction).
+  const result = await createFedaPayTransaction({
+    userId: user.id,
+    userEmail: user.email,
+    userName: user.name,
+    subscriptionId: pendingSubscription.id,
+    amount: pendingSubscription.price,
+    description: `Abonnement LegalDoc BJ - Plan ${pendingSubscription.plan.toUpperCase()}`,
   })
 
   revalidatePath("/dashboard")

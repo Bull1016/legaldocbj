@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { toast } from "sonner"
-import { uploadFile } from "@/app/actions/upload"
+import { upload } from "@vercel/blob/client"
 import { createRequest } from "@/app/actions/requests"
 
 export type FormField = {
@@ -35,11 +35,16 @@ type FieldState = {
   uploading: boolean
 }
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"]
+
 export function RequestForm({
+  userId,
   documentTypeId,
   fields,
   initialValues,
 }: {
+  userId: string
   documentTypeId: number
   fields: FormField[]
   initialValues?: Record<string, string>
@@ -61,12 +66,24 @@ export function RequestForm({
 
   async function handleFile(field: FormField, file: File | undefined) {
     if (!file) return
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      toast.error("Formats acceptés : PDF, JPEG ou PNG")
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error("Le fichier dépasse 10 Mo")
+      return
+    }
     update(field.id, { uploading: true })
     try {
-      const fd = new FormData()
-      fd.set("file", file)
-      const { url, name } = await uploadFile(fd)
-      update(field.id, { fileUrl: url, fileName: name, uploading: false })
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100)
+      const blob = await upload(`requests/${userId}/${Date.now()}-${safeName}`, file, {
+        access: "private",
+        handleUploadUrl: "/api/uploads",
+        contentType: file.type,
+      })
+      const name = file.name
+      update(field.id, { fileUrl: blob.url, fileName: name, uploading: false })
       toast.success(`"${name}" ajouté`)
     } catch (err) {
       update(field.id, { uploading: false })
@@ -79,7 +96,6 @@ export function RequestForm({
     try {
       const values = fields.map((f) => ({
         fieldId: f.id,
-        fieldKey: f.fieldKey,
         value: state[f.id]?.value || null,
         fileUrl: state[f.id]?.fileUrl || null,
         fileName: state[f.id]?.fileName || null,
@@ -154,6 +170,7 @@ export function RequestForm({
                   {fs.fileName ?? "Choisir un fichier"}
                   <input
                     type="file"
+                    accept={ACCEPTED_TYPES.join(",")}
                     className="sr-only"
                     onChange={(e) => handleFile(field, e.target.files?.[0])}
                   />

@@ -51,7 +51,8 @@ export async function seedDatabase() {
         label: "Forme Juridique retenue",
         fieldKey: "legal_form",
         fieldType: "select",
-        options: JSON.stringify(["Établissement", "SUARL", "SARL", "SAS", "SA"]),
+        // Format lu par l'UI aujourd'hui (liste séparée par des virgules) ; voir AUDIT B4.
+        options: ["Établissement", "SUARL", "SARL", "SAS", "SA"].join(","),
         required: true,
         sortOrder: 2,
       },

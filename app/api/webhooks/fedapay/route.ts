@@ -3,7 +3,7 @@ import { processPaymentSuccess } from "@/lib/fedapay"
 import { db } from "@/lib/db"
 import { payment } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
-import { Webhook } from "fedapay"
+import { verifyFedaPayWebhook } from "@/lib/fedapay-webhook"
 
 export async function POST(req: Request) {
   try {
@@ -15,15 +15,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Signature manquante ou non configurée" }, { status: 401 })
     }
 
-    let parsedEvent: any
+    let body: any
     try {
-      parsedEvent = Webhook.constructEvent(rawBody, signature, webhookSecret)
+      body = verifyFedaPayWebhook(rawBody, signature, webhookSecret)
     } catch (sigErr) {
       console.error("Signature webhook FedaPay invalide:", sigErr)
       return NextResponse.json({ error: "Signature invalide" }, { status: 401 })
     }
-
-    const body = typeof parsedEvent === "object" ? parsedEvent : JSON.parse(rawBody)
 
     // FedaPay webhook payload standard structure
     const eventType = body.event || body.type

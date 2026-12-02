@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { auditLog, request, requestValue } from "@/lib/db/schema"
 import { getSessionUser } from "@/lib/session"
+import { isAllowedUploadType } from "@/lib/uploads"
 
 export async function GET(
   incomingRequest: Request,
@@ -56,10 +57,19 @@ export async function GET(
     ipAddress: incomingRequest.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
   })
 
+  // Ne jamais servir un type hors liste blanche avec son Content-Type d'origine :
+  // un HTML/SVG s'exécuterait sur notre domaine dans la session de l'agent.
+  const contentType = isAllowedUploadType(blob.blob.contentType)
+    ? blob.blob.contentType
+    : "application/octet-stream"
+  const fileName = (document.fileName || "document").replace(/[\r\n"\\]/g, "_")
+  const asciiName = fileName.replace(/[^\x20-\x7e]/g, "_")
+
   return new NextResponse(blob.stream, {
     headers: {
-      "Content-Type": blob.blob.contentType,
-      "Content-Disposition": blob.blob.contentDisposition,
+      "Content-Type": contentType,
+      "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      "Content-Security-Policy": "default-src 'none'; sandbox",
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },

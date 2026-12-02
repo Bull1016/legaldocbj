@@ -2,9 +2,11 @@ import { db } from "@/lib/db"
 import { payment, request, subscription, user } from "@/lib/db/schema"
 import { createAuditLog } from "@/lib/audit"
 import { sendEmail } from "@/lib/email"
-import { eq, and, desc, ne } from "drizzle-orm"
+import { eq, and, desc, ne, sql } from "drizzle-orm"
 
-type DatabaseClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
+const FEDAPAY_TIMEOUT_MS = 15_000
+/** Au-delà de ce délai, un paiement `pending` sans transaction FedaPay est considéré comme abandonné. */
+const STALE_INITIALIZATION_MS = 15 * 60 * 1000
 
 export function getFedaPayConfig() {
   const environment = process.env.FEDAPAY_ENVIRONMENT
@@ -24,106 +26,152 @@ export function getFedaPayConfig() {
   }
 }
 
-export async function createFedaPayTransaction(
-  {
-    userId,
-    userEmail,
-    userName,
-    requestId,
-    subscriptionId,
-    amount,
-    description,
-  }: {
-    userId: string
-    userEmail: string
-    userName: string
-    requestId?: number
-    subscriptionId?: number
-    amount: number // in XOF
-    description: string
-  },
-  database: DatabaseClient = db
-) {
-  const { environment, secretKey, baseUrl } = getFedaPayConfig()
+/**
+ * Le paiement simulé (`?simulated=true`) n'est autorisé qu'en développement local :
+ * environnement sandbox, sans clé FedaPay et hors build de production.
+ */
+export function isSimulatedPaymentAllowed() {
+  const { environment, secretKey } = getFedaPayConfig()
+  return environment === "sandbox" && !secretKey && process.env.NODE_ENV !== "production"
+}
 
-  const [existingPayment] = subscriptionId
-    ? await database
-        .select()
-        .from(payment)
-        .where(and(eq(payment.subscriptionId, subscriptionId), eq(payment.status, "pending")))
-        .orderBy(desc(payment.createdAt))
-        .limit(1)
-    : []
+export async function createFedaPayTransaction({
+  userId,
+  userEmail,
+  userName,
+  requestId,
+  subscriptionId,
+  amount,
+  description,
+}: {
+  userId: string
+  userEmail: string
+  userName: string
+  requestId?: number
+  subscriptionId?: number
+  amount: number // in XOF
+  description: string
+}) {
+  const { secretKey, baseUrl } = getFedaPayConfig()
+  const simulationAllowed = isSimulatedPaymentAllowed()
 
-  if (existingPayment?.paymentUrl) {
-    return {
-      success: true as const,
-      paymentUrl: existingPayment.paymentUrl,
-      reference: existingPayment.reference,
-      paymentId: existingPayment.id,
+  // 1. Réserver (ou réutiliser) le paiement local, sous verrou, sans appel HTTP
+  //    dans la transaction SQL.
+  const reservation = await db.transaction(async (tx) => {
+    if (subscriptionId) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`payment:subscription:${subscriptionId}`}))`)
     }
-  }
 
-  // A prior request may have reached FedaPay even if its response was lost.
-  // Keep the local pending record for reconciliation instead of creating a
-  // second external transaction with an uncertain outcome.
-  if (existingPayment && !existingPayment.transactionId) {
+    const [existingPayment] = subscriptionId
+      ? await tx
+          .select()
+          .from(payment)
+          .where(and(eq(payment.subscriptionId, subscriptionId), eq(payment.status, "pending")))
+          .orderBy(desc(payment.createdAt))
+          .limit(1)
+      : []
+
+    if (existingPayment?.paymentUrl) {
+      return { kind: "ready" as const, payment: existingPayment }
+    }
+
+    if (existingPayment && !existingPayment.transactionId) {
+      const age = Date.now() - existingPayment.updatedAt.getTime()
+      if (age < STALE_INITIALIZATION_MS) {
+        // Une autre requête est peut-être en train de créer la transaction.
+        return { kind: "busy" as const }
+      }
+      // Création interrompue (erreur réseau, 5xx, réponse invalide) : on abandonne
+      // ce paiement pour ne pas bloquer l'utilisateur indéfiniment.
+      await tx
+        .update(payment)
+        .set({ status: "canceled", updatedAt: new Date() })
+        .where(and(eq(payment.id, existingPayment.id), eq(payment.status, "pending")))
+      await createAuditLog({
+        actorId: userId,
+        actorRole: "system",
+        action: "PAYMENT_INITIALIZATION_EXPIRED",
+        entityType: "payment",
+        entityId: existingPayment.id,
+        details: { reference: existingPayment.reference },
+      }, tx)
+    } else if (existingPayment) {
+      // Transaction FedaPay déjà créée mais lien non obtenu : on réessaie le jeton.
+      return { kind: "reuse" as const, payment: existingPayment }
+    }
+
+    const [created] = await tx
+      .insert(payment)
+      .values({
+        reference: `PAY-${crypto.randomUUID()}`,
+        userId,
+        requestId: requestId || null,
+        subscriptionId: subscriptionId || null,
+        amount,
+        currency: "XOF",
+        provider: "fedapay",
+        status: "pending",
+      })
+      .returning()
+    return { kind: "new" as const, payment: created }
+  })
+
+  if (reservation.kind === "busy") {
     return {
       success: false as const,
-      error: "La transaction FedaPay est en cours d'initialisation.",
+      error: "Un paiement est déjà en cours d'initialisation. Réessayez dans quelques minutes.",
     }
   }
 
-  const reference = existingPayment?.reference ?? `PAY-${crypto.randomUUID()}`
-  const [newPayment] = existingPayment
-    ? [existingPayment]
-    : await database
-        .insert(payment)
-        .values({
-          reference,
-          userId,
-          requestId: requestId || null,
-          subscriptionId: subscriptionId || null,
-          amount,
-          currency: "XOF",
-          provider: "fedapay",
-          status: "pending",
-        })
-        .returning()
+  const pendingPayment = reservation.payment
+  const reference = pendingPayment.reference
+
+  if (reservation.kind === "ready" && pendingPayment.paymentUrl) {
+    return {
+      success: true as const,
+      paymentUrl: pendingPayment.paymentUrl,
+      reference,
+      paymentId: pendingPayment.id,
+    }
+  }
 
   async function savePaymentUrl(paymentUrl: string) {
-    await database
+    await db
       .update(payment)
       .set({ paymentUrl, updatedAt: new Date() })
-      .where(eq(payment.id, newPayment.id))
+      .where(eq(payment.id, pendingPayment.id))
     return {
       success: true as const,
       paymentUrl,
       reference,
-      paymentId: newPayment.id,
+      paymentId: pendingPayment.id,
     }
   }
 
   async function markCreationFailed(error: string) {
-    await database
-      .update(payment)
-      .set({ status: "declined", updatedAt: new Date() })
-      .where(eq(payment.id, newPayment.id))
-    if (subscriptionId) {
-      await database
-        .update(subscription)
-        .set({ status: "canceled" })
-        .where(eq(subscription.id, subscriptionId))
-    }
+    await db.transaction(async (tx) => {
+      await tx
+        .update(payment)
+        .set({ status: "declined", updatedAt: new Date() })
+        .where(eq(payment.id, pendingPayment.id))
+      if (subscriptionId) {
+        await tx
+          .update(subscription)
+          .set({ status: "canceled" })
+          .where(eq(subscription.id, subscriptionId))
+      }
+    })
     return { success: false as const, error }
   }
 
+  // 2. Appels FedaPay, hors transaction, avec délai d'expiration.
   if (secretKey) {
-    let transactionId = newPayment.transactionId
+    let transactionId = pendingPayment.transactionId
     try {
       if (!transactionId) {
         const response = await fetch(`${baseUrl}/transactions`, {
           method: "POST",
+          signal: AbortSignal.timeout(FEDAPAY_TIMEOUT_MS),
           headers: {
             "Authorization": `Bearer ${secretKey}`,
             "Content-Type": "application/json",
@@ -149,6 +197,7 @@ export async function createFedaPayTransaction(
 
         if (!response.ok) {
           if (response.status >= 500) {
+            // Issue incertaine : le paiement reste `pending` et expirera tout seul.
             return { success: false as const, error: "FedaPay est temporairement indisponible" }
           }
           return markCreationFailed("Échec de la création de la transaction FedaPay")
@@ -160,14 +209,15 @@ export async function createFedaPayTransaction(
           return { success: false as const, error: "Réponse de création FedaPay invalide" }
         }
         transactionId = String(fedapayTx.id)
-        await database
+        await db
           .update(payment)
           .set({ transactionId, updatedAt: new Date() })
-          .where(eq(payment.id, newPayment.id))
+          .where(eq(payment.id, pendingPayment.id))
       }
 
       const tokenResponse = await fetch(`${baseUrl}/transactions/${transactionId}/token`, {
         method: "POST",
+        signal: AbortSignal.timeout(FEDAPAY_TIMEOUT_MS),
         headers: {
           "Authorization": `Bearer ${secretKey}`,
           "Content-Type": "application/json",
@@ -185,15 +235,16 @@ export async function createFedaPayTransaction(
       }
     } catch (err) {
       console.error("FedaPay API error:", err)
-      if (!transactionId) {
-        return { success: false as const, error: "Erreur réseau FedaPay" }
+      const timedOut = err instanceof DOMException && err.name === "TimeoutError"
+      return {
+        success: false as const,
+        error: timedOut ? "FedaPay ne répond pas, réessayez dans quelques minutes" : "Erreur réseau FedaPay",
       }
-      return { success: false as const, error: "Erreur réseau FedaPay" }
     }
   }
 
-  // Fallback Sandbox simulation url or payment modal link
-  if (environment === "sandbox") {
+  // Simulation locale uniquement (voir isSimulatedPaymentAllowed).
+  if (simulationAllowed) {
     return savePaymentUrl(`/dashboard/paiement/${reference}?simulated=true`)
   }
 

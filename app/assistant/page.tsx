@@ -141,13 +141,12 @@ export default function AssistantConversationnelPage() {
                   <p className="leading-relaxed">{m.text}</p>
                   {m.actionUrl && (
                     <Button
-                      asChild
                       size="sm"
                       className="mt-3 bg-slate-900 hover:bg-slate-800 text-white text-xs gap-1.5 w-full font-semibold"
+                      nativeButton={false}
+                      render={<Link href={m.actionUrl} />}
                     >
-                      <Link href={m.actionUrl}>
-                        {m.actionText} <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
+                      {m.actionText} <ArrowRight className="w-3.5 h-3.5" />
                     </Button>
                   )}
                 </div>

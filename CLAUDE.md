@@ -13,25 +13,26 @@ Next.js 16 (App Router, Turbopack) · React 19 · TypeScript strict · Drizzle O
 ```bash
 pnpm install
 pnpm dev                     # http://localhost:3000
-pnpm build                   # ⚠ ne vérifie pas les types tant que ignoreBuildErrors est actif
-npx tsc --noEmit             # typecheck réel : à lancer avant chaque commit
+pnpm build                   # vérifie aussi les types
+pnpm typecheck               # tsc --noEmit : à lancer avant chaque commit
 pnpm audit --prod            # vulnérabilités des dépendances
 pnpm db:generate             # génère une migration SQL depuis lib/db/schema.ts
 pnpm drizzle-kit migrate     # applique les migrations (préférer à db:push)
+pnpm db:seed                 # données de démonstration (lit .env)
+pnpm admin:create [email] [motDePasse] [nom]   # premier admin (sinon ADMIN_MAIL/ADMIN_PASS)
 ```
 
 - `pnpm lint` ne fonctionne pas : ESLint n'est pas encore installé.
 - Il n'y a pas encore de tests.
-- `pnpm db:seed` ne fait rien en l'état (la fonction n'est jamais appelée) : voir `docs/AUDIT.md` §17.
-- Premier admin : s'inscrire, puis `UPDATE "user" SET role = 'admin' WHERE email = '…';`.
 
 ## Architecture
 
 ```
 app/
-  actions/        Server actions ("use server") : admin, requests, upload, subscription, legal-advice
-  api/            auth/[...all] (Better Auth), documents/[id] (téléchargement authentifié),
-                  webhooks/fedapay (signé), cron/data-retention (CRON_SECRET, vercel.json)
+  actions/        Server actions ("use server") : admin, requests, subscription, legal-advice
+  api/            auth/[...all] (Better Auth), documents/[id] (téléchargement authentifié, attachment + CSP sandbox),
+                  uploads (jeton de téléversement client Vercel Blob), webhooks/fedapay (signé),
+                  cron/data-retention (CRON_SECRET, vercel.json)
   admin/          Back-office (layout : agent ou admin)
   dashboard/      Espace client (layout : client ; le personnel est redirigé vers /admin)
   …               Pages publiques (services/[slug], abonnements, ressources, simulateur, …)
@@ -41,9 +42,12 @@ lib/
   session.ts      getSessionUser() / requireUser() — relit le rôle en base
   roles.ts        RBAC : admin | agent | client, hasPermission/isStaff/isAdmin
   status.ts       Statuts de demande, types de champs, formatPrice
-  fedapay.ts      Création de transaction + processPaymentSuccess (idempotent)
+  fedapay.ts      Création de transaction (HTTP hors transaction SQL) + processPaymentSuccess (idempotent)
+  fedapay-webhook.ts  Vérification HMAC de la signature webhook (remplace le SDK fedapay)
+  uploads.ts      Liste blanche des types, propriété des blobs, vérification des magic bytes
   audit.ts        createAuditLog
   db/             index.ts (pool + drizzle), schema.ts, seed.ts
+scripts/          seed.ts, create-admin.ts (lancés via tsx --env-file=.env)
 drizzle/          Migrations SQL + snapshots (à commiter)
 ```
 
@@ -56,8 +60,8 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Valider les valeurs fermées contre leurs listes : rôles (`ROLES`), statuts (`REQUEST_STATUSES`), types de champs (`FIELD_TYPES`).
 - Ne jamais faire confiance à un identifiant ou une URL envoyés par le client (`fieldId`, `fileUrl`, `userId`…) : vérifier l'appartenance côté serveur.
 - Ne rien exporter d'un fichier `"use server"` qui ne soit pas une action : chaque export devient appelable. Les helpers serveur vont dans `lib/` avec `import "server-only"`.
-- Fichiers téléversés : liste blanche de types, servis en `Content-Disposition: attachment`. Pas de `dangerouslySetInnerHTML` sur du contenu non assaini.
-- Le paiement simulé (`?simulated=true`) ne doit jamais être utilisable en production.
+- Fichiers téléversés : téléversement client via `/api/uploads` uniquement (pas de fichier dans une server action), liste blanche de `lib/uploads.ts`, propriété et magic bytes revérifiés côté serveur avant enregistrement, servis en `Content-Disposition: attachment`. Pas de `dangerouslySetInnerHTML` sur du contenu non assaini.
+- Le paiement simulé (`?simulated=true`) passe toujours par `isSimulatedPaymentAllowed()` (sandbox, sans clé, hors production).
 - Journaliser avec `createAuditLog` toute action sensible (rôles, statuts, assignations, démarches, paiements, accès aux documents).
 - Ne jamais commiter `.env`. Le modèle est `.env.exemple`.
 
@@ -96,18 +100,16 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 
 ## Variables d'environnement
 
-Voir `.env.exemple`. Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (sert au callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`. Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `RESEND_API_KEY`, `EMAIL_FROM`. Non lues par le code : `ADMIN_MAIL`, `ADMIN_PASS`, `BLOB_STORE_ID`.
+Voir `.env.exemple`. Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (sert au callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`. Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `RESEND_API_KEY`, `EMAIL_FROM`. Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
 
 ## Pièges connus (à corriger, voir `docs/AUDIT.md` §16)
 
-- `next.config.mjs` contient `typescript.ignoreBuildErrors: true` : un build vert ne garantit pas l'absence d'erreurs de type. Toujours lancer `npx tsc --noEmit`.
-- Next.js 16.3.0 et better-auth 1.6.26 ont des vulnérabilités critiques : mise à jour prioritaire.
-- Téléversement via server action limité à 1 Mo par défaut : passer au téléversement client `@vercel/blob/client`.
-- Un paiement `pending` sans `transactionId` bloque indéfiniment les nouvelles souscriptions.
 - `/mon-entreprise` plante pour un visiteur non connecté.
+- `shadcn` est en devDependencies (CLI) mais `app/globals.css` importe `shadcn/tailwind.css` : ne pas le retirer.
+- Dépendance transitive `zod` de `@vercel/blob` forcée en `^4.6.6` via `overrides` dans `pnpm-workspace.yaml`.
 
 ## Git
 
 - Travailler sur `dev`, PR vers `main`.
 - Messages de commit en anglais, format Conventional Commits (`feat:`, `fix:`, `chore:`, `refactor:`, `docs:`).
-- Avant de commiter : `npx tsc --noEmit` sans erreur nouvelle, `pnpm build` OK.
+- Avant de commiter : `pnpm typecheck` sans erreur, `pnpm build` OK.

@@ -95,10 +95,8 @@ export default async function ResourceArticlePage({
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <SiteHeader />
       <main className="flex-1 container mx-auto px-4 py-12 max-w-4xl">
-        <Button asChild variant="ghost" className="mb-6 gap-2 text-slate-600 hover:text-slate-900">
-          <Link href="/ressources">
-            <ArrowLeft className="w-4 h-4" /> Retour aux ressources
-          </Link>
+        <Button variant="ghost" className="mb-6 gap-2 text-slate-600 hover:text-slate-900" nativeButton={false} render={<Link href="/ressources" />}>
+          <ArrowLeft className="w-4 h-4" /> Retour aux ressources
         </Button>
 
         <Card className="border-slate-200 shadow-sm bg-white overflow-hidden">

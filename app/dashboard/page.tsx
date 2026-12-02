@@ -26,10 +26,8 @@ export default async function ClientDashboardPage() {
       currentPath="/dashboard"
       title="Tableau de bord"
       action={
-        <Button asChild size="sm">
-          <Link href="/dashboard/nouvelle-demande">
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Nouvelle demande
-          </Link>
+        <Button size="sm" nativeButton={false} render={<Link href="/dashboard/nouvelle-demande" />}>
+          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Nouvelle demande
         </Button>
       }
     >
@@ -50,8 +48,8 @@ export default async function ClientDashboardPage() {
             <Inbox className="h-6 w-6" aria-hidden="true" />
           </span>
           <p className="text-muted-foreground">Vous n&apos;avez pas encore de demande.</p>
-          <Button asChild>
-            <Link href="/dashboard/nouvelle-demande">Créer ma première demande</Link>
+          <Button nativeButton={false} render={<Link href="/dashboard/nouvelle-demande" />}>
+            Créer ma première demande
           </Button>
         </Card>
       ) : (

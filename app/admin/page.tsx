@@ -76,10 +76,8 @@ export default async function AdminDashboardPage() {
               <h3 className="font-serif text-xl font-semibold">Demandes récentes</h3>
               <p className="text-xs text-muted-foreground">Dernières démarches soumises par les clients</p>
             </div>
-            <Button asChild variant="ghost" size="sm" className="gap-1.5">
-              <Link href="/admin/demandes">
-                Voir tout <ArrowRight className="h-4 w-4" />
-              </Link>
+            <Button variant="ghost" size="sm" className="gap-1.5" nativeButton={false} render={<Link href="/admin/demandes" />}>
+              Voir tout <ArrowRight className="h-4 w-4" />
             </Button>
           </div>
 
@@ -103,8 +101,8 @@ export default async function AdminDashboardPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <StatusBadge status={req.status} />
-                    <Button asChild size="sm" variant="outline" className="h-8 text-xs">
-                      <Link href={`/admin/demandes/${req.id}`}>Gérer</Link>
+                    <Button size="sm" variant="outline" className="h-8 text-xs" nativeButton={false} render={<Link href={`/admin/demandes/${req.id}`} />}>
+                      Gérer
                     </Button>
                   </div>
                 </div>
@@ -120,27 +118,21 @@ export default async function AdminDashboardPage() {
             <p className="text-xs text-muted-foreground mb-4">Raccourcis vers les modules de gestion</p>
 
             <div className="space-y-3">
-              <Button asChild variant="outline" className="w-full justify-start gap-2.5 h-10">
-                <Link href="/admin/demandes">
-                  <FolderOpen className="h-4 w-4 text-slate-500" />
-                  Consulter les demandes
-                </Link>
+              <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/demandes" />}>
+                <FolderOpen className="h-4 w-4 text-slate-500" />
+                Consulter les demandes
               </Button>
 
               {isUserAdmin && (
                 <>
-                  <Button asChild variant="outline" className="w-full justify-start gap-2.5 h-10">
-                    <Link href="/admin/utilisateurs">
-                      <Users className="h-4 w-4 text-slate-500" />
-                      Modifier les rôles utilisateurs
-                    </Link>
+                  <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/utilisateurs" />}>
+                    <Users className="h-4 w-4 text-slate-500" />
+                    Modifier les rôles utilisateurs
                   </Button>
 
-                  <Button asChild variant="outline" className="w-full justify-start gap-2.5 h-10">
-                    <Link href="/admin/demarches">
-                      <FileText className="h-4 w-4 text-slate-500" />
-                      Gérer les démarches & formulaires
-                    </Link>
+                  <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/demarches" />}>
+                    <FileText className="h-4 w-4 text-slate-500" />
+                    Gérer les démarches & formulaires
                   </Button>
                 </>
               )}

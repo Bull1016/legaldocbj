@@ -5,28 +5,35 @@ import { request, requestValue, requestEvent, documentField, documentType } from
 import { requireUser } from "@/lib/session"
 import { and, asc, desc, eq } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
+import { randomBytes } from "node:crypto"
+import { z } from "zod"
+import { getOwnedBlobPathname, verifyUploadedBlob } from "@/lib/uploads"
 
 function generateReference() {
   const y = new Date().getFullYear()
-  const rand = Math.random().toString(36).slice(2, 8).toUpperCase()
+  const rand = randomBytes(5).toString("hex").toUpperCase()
   return `LDB-${y}-${rand}`
 }
 
-type SubmittedValue = {
-  fieldId: number
-  fieldKey: string
-  value?: string | null
-  fileUrl?: string | null
-  fileName?: string | null
-}
+const submittedValueSchema = z.object({
+  fieldId: z.number().int().positive(),
+  value: z.string().max(5000).nullish(),
+  fileUrl: z.url().max(2048).nullish(),
+  fileName: z.string().max(255).nullish(),
+})
+
+const createRequestSchema = z.object({
+  documentTypeId: z.number().int().positive(),
+  values: z.array(submittedValueSchema).max(100),
+  submit: z.boolean(),
+})
 
 // Create a request for a document type and store submitted field values.
-export async function createRequest(input: {
-  documentTypeId: number
-  values: SubmittedValue[]
-  submit: boolean
-}): Promise<{ id: number; reference: string }> {
+export async function createRequest(rawInput: unknown): Promise<{ id: number; reference: string }> {
   const user = await requireUser()
+  const parsed = createRequestSchema.safeParse(rawInput)
+  if (!parsed.success) throw new Error("Données de la demande invalides")
+  const input = parsed.data
 
   // Validate the document type exists and is active.
   const [docType] = await db
@@ -36,52 +43,73 @@ export async function createRequest(input: {
     .limit(1)
   if (!docType) throw new Error("Démarche introuvable")
 
-  // Load fields to validate required ones on submit.
   const fields = await db
     .select()
     .from(documentField)
     .where(eq(documentField.documentTypeId, input.documentTypeId))
+  const fieldsById = new Map(fields.map((f) => [f.id, f]))
+
+  // Only keep values for fields that really belong to this document type;
+  // fieldKey comes from the database, never from the client.
+  const seen = new Set<number>()
+  const rows: { fieldId: number; fieldKey: string; value: string | null; fileUrl: string | null; fileName: string | null }[] = []
+  for (const v of input.values) {
+    const field = fieldsById.get(v.fieldId)
+    if (!field) throw new Error("Champ inconnu pour cette démarche")
+    if (seen.has(field.id)) throw new Error("Champ en double")
+    seen.add(field.id)
+
+    if (field.fieldType === "file") {
+      if (!v.fileUrl) continue
+      if (!getOwnedBlobPathname(v.fileUrl, user.id)) throw new Error("Pièce jointe non autorisée")
+      const check = await verifyUploadedBlob(v.fileUrl)
+      if (!check.ok) throw new Error(`${field.label} : ${check.error}`)
+      rows.push({
+        fieldId: field.id,
+        fieldKey: field.fieldKey,
+        value: null,
+        fileUrl: v.fileUrl,
+        fileName: v.fileName?.trim() || "document",
+      })
+    } else {
+      const value = v.value?.trim()
+      if (!value) continue
+      rows.push({ fieldId: field.id, fieldKey: field.fieldKey, value, fileUrl: null, fileName: null })
+    }
+  }
 
   if (input.submit) {
     for (const f of fields) {
-      if (!f.required) continue
-      const submitted = input.values.find((v) => v.fieldId === f.id)
-      const hasValue = submitted && (submitted.value?.trim() || submitted.fileUrl)
-      if (!hasValue) throw new Error(`Le champ "${f.label}" est obligatoire`)
+      if (f.required && !rows.some((r) => r.fieldId === f.id)) {
+        throw new Error(`Le champ "${f.label}" est obligatoire`)
+      }
     }
   }
 
   const reference = generateReference()
-  const [created] = await db
-    .insert(request)
-    .values({
-      reference,
-      userId: user.id,
-      documentTypeId: input.documentTypeId,
-      status: input.submit ? "submitted" : "draft",
+  const requestId = await db.transaction(async (tx) => {
+    const [created] = await tx
+      .insert(request)
+      .values({
+        reference,
+        userId: user.id,
+        documentTypeId: input.documentTypeId,
+        status: input.submit ? "submitted" : "draft",
+      })
+      .returning({ id: request.id })
+
+    if (rows.length > 0) {
+      await tx.insert(requestValue).values(rows.map((r) => ({ ...r, requestId: created.id })))
+    }
+
+    await tx.insert(requestEvent).values({
+      requestId: created.id,
+      actorId: user.id,
+      actorName: user.name,
+      type: input.submit ? "submitted" : "created",
+      message: input.submit ? "Demande soumise" : "Brouillon créé",
     })
-    .returning({ id: request.id })
-
-  const requestId = created.id
-
-  const rows = input.values
-    .filter((v) => v.value?.trim() || v.fileUrl)
-    .map((v) => ({
-      requestId,
-      fieldId: v.fieldId,
-      fieldKey: v.fieldKey,
-      value: v.value ?? null,
-      fileUrl: v.fileUrl ?? null,
-      fileName: v.fileName ?? null,
-    }))
-  if (rows.length > 0) await db.insert(requestValue).values(rows)
-
-  await db.insert(requestEvent).values({
-    requestId,
-    actorId: user.id,
-    actorName: user.name,
-    type: input.submit ? "submitted" : "created",
-    message: input.submit ? "Demande soumise" : "Brouillon créé",
+    return created.id
   })
 
   revalidatePath("/dashboard")

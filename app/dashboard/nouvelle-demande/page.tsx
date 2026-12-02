@@ -55,7 +55,7 @@ export default async function NewRequestPage({
           )}
 
           <Card className="mt-6 max-w-2xl p-6">
-            <FormLoader documentTypeId={selected.id} legalForm={forme} />
+            <FormLoader userId={user.id} documentTypeId={selected.id} legalForm={forme} />
           </Card>
         </>
       )}
@@ -81,10 +81,19 @@ async function ServicePicker() {
   )
 }
 
-async function FormLoader({ documentTypeId, legalForm }: { documentTypeId: number; legalForm?: string }) {
+async function FormLoader({
+  userId,
+  documentTypeId,
+  legalForm,
+}: {
+  userId: string
+  documentTypeId: number
+  legalForm?: string
+}) {
   const fields = await getFieldsForDocumentType(documentTypeId)
   return (
     <RequestForm
+      userId={userId}
       documentTypeId={documentTypeId}
       fields={fields}
       initialValues={legalForm ? { legal_form: legalForm } : undefined}

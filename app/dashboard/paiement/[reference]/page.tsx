@@ -1,12 +1,12 @@
 import { db } from "@/lib/db"
 import { payment, request, documentType } from "@/lib/db/schema"
-import { requireUser } from "@/lib/session"
+import { getSessionUser, requireUser } from "@/lib/session"
 import { eq } from "drizzle-orm"
 import { notFound, redirect } from "next/navigation"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { getFedaPayConfig, processPaymentSuccess } from "@/lib/fedapay"
+import { isSimulatedPaymentAllowed, processPaymentSuccess } from "@/lib/fedapay"
 import { CheckCircle2, CreditCard, Smartphone } from "lucide-react"
 
 export const dynamic = "force-dynamic"
@@ -18,13 +18,12 @@ export default async function PaymentCheckoutPage({
   params: Promise<{ reference: string }>
   searchParams: Promise<{ simulated?: string }>
 }) {
-  const user = await requireUser()
+  const user = await getSessionUser()
   const { reference } = await params
   const { simulated } = await searchParams
+  if (!user) redirect("/sign-in?next=/dashboard")
 
-  const { environment } = getFedaPayConfig()
-  const isSandbox = environment === "sandbox"
-  const isSimulatedAllowed = isSandbox && simulated === "true"
+  const isSimulatedAllowed = isSimulatedPaymentAllowed() && simulated === "true"
 
   const [payRecord] = await db.select().from(payment).where(eq(payment.reference, reference))
 
@@ -51,8 +50,8 @@ export default async function PaymentCheckoutPage({
     if (!currentPay || currentPay.userId !== authUser.id) {
       throw new Error("Non autorisé")
     }
-    if (getFedaPayConfig().environment !== "sandbox") {
-      throw new Error("Paiement simulé interdit en production")
+    if (!isSimulatedPaymentAllowed()) {
+      throw new Error("Paiement simulé interdit hors développement local")
     }
     await processPaymentSuccess({
       reference,
