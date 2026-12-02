@@ -1,12 +1,19 @@
 "use server"
 
-import { and, count, eq, gte } from "drizzle-orm"
+import { and, count, eq, gte, ne } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
 import { legalAdvice } from "@/lib/db/schema"
 import { getSessionUser } from "@/lib/session"
 import { LEGAL_ADVICE_CATEGORIES } from "@/lib/legal-advice"
+import { ActionError, runAction } from "@/lib/actions"
+import type { ActionResult } from "@/lib/action-result"
+import { createAuditLog } from "@/lib/audit"
+import { requireStaff } from "@/lib/authz"
+import { notifyLegalAdviceAnswered } from "@/lib/notifications"
+import { isStaff } from "@/lib/roles"
+import { user as userTable } from "@/lib/db/schema"
 
 const MAX_REQUESTS_PER_DAY = 5
 
@@ -60,6 +67,154 @@ export async function createLegalAdviceAction(rawInput: unknown) {
     })
     .returning({ id: legalAdvice.id })
 
-  revalidatePath("/dashboard")
+  revalidatePath("/dashboard/conseils")
+  revalidatePath("/admin/conseils")
   return { success: true as const, id: created.id }
+}
+
+const idSchema = z.number().int().positive()
+
+function revalidateAdvice(id: number) {
+  revalidatePath(`/admin/conseils/${id}`)
+  revalidatePath("/admin/conseils")
+  revalidatePath(`/dashboard/conseils/${id}`)
+  revalidatePath("/dashboard/conseils")
+}
+
+/** Prise en charge (ou désassignation) d'une question par un membre du personnel. */
+export async function assignLegalAdviceAction(id: number, agentId: string | null): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireStaff()
+    const input = z.object({ id: idSchema, agentId: z.string().min(1).max(100).nullable() }).parse({ id, agentId })
+
+    await db.transaction(async (tx) => {
+      const [advice] = await tx.select().from(legalAdvice).where(eq(legalAdvice.id, input.id)).for("update")
+      if (!advice) throw new ActionError("Question introuvable")
+      if (advice.status === "closed") throw new ActionError("Cette question est clôturée")
+
+      if (input.agentId) {
+        const [agent] = await tx
+          .select({ role: userTable.role })
+          .from(userTable)
+          .where(eq(userTable.id, input.agentId))
+          .limit(1)
+        if (!agent || !isStaff(agent.role)) throw new ActionError("Juriste introuvable")
+      }
+
+      await tx
+        .update(legalAdvice)
+        .set({
+          assignedAgentId: input.agentId,
+          // Une question déjà répondue garde son statut.
+          status: advice.status === "answered" ? "answered" : input.agentId ? "assigned" : "pending",
+          updatedAt: new Date(),
+        })
+        .where(eq(legalAdvice.id, input.id))
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "LEGAL_ADVICE_ASSIGNED",
+          entityType: "legal_advice",
+          entityId: input.id,
+          details: { from: advice.assignedAgentId, to: input.agentId },
+        },
+        tx
+      )
+    })
+
+    revalidateAdvice(input.id)
+    return undefined
+  })
+}
+
+const answerSchema = z.object({
+  id: idSchema,
+  response: z
+    .string()
+    .trim()
+    .min(1, "La réponse est obligatoire")
+    .max(10000, "Réponse trop longue (10 000 caractères maximum)"),
+})
+
+/** Réponse (ou correction de la réponse) ; le client est prévenu par e-mail. */
+export async function answerLegalAdviceAction(id: number, response: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireStaff()
+    const input = answerSchema.parse({ id, response })
+
+    const client = await db.transaction(async (tx) => {
+      const [advice] = await tx.select().from(legalAdvice).where(eq(legalAdvice.id, input.id)).for("update")
+      if (!advice) throw new ActionError("Question introuvable")
+      if (advice.status === "closed") throw new ActionError("Cette question est clôturée")
+
+      await tx
+        .update(legalAdvice)
+        .set({
+          response: input.response,
+          status: "answered",
+          answeredBy: me.id,
+          answeredAt: new Date(),
+          assignedAgentId: advice.assignedAgentId ?? me.id,
+          updatedAt: new Date(),
+        })
+        .where(eq(legalAdvice.id, input.id))
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "LEGAL_ADVICE_ANSWERED",
+          entityType: "legal_advice",
+          entityId: input.id,
+          details: { firstAnswer: !advice.response },
+        },
+        tx
+      )
+
+      const [owner] = await tx
+        .select({ email: userTable.email, name: userTable.name })
+        .from(userTable)
+        .where(eq(userTable.id, advice.userId))
+        .limit(1)
+      return owner ? { ...owner, subject: advice.subject } : null
+    })
+
+    if (client) {
+      await notifyLegalAdviceAnswered({ to: client.email, name: client.name, adviceId: input.id, subject: client.subject })
+    }
+    revalidateAdvice(input.id)
+    return undefined
+  })
+}
+
+export async function closeLegalAdviceAction(id: number): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireStaff()
+    const adviceId = idSchema.parse(id)
+    await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(legalAdvice)
+        .set({ status: "closed", updatedAt: new Date() })
+        .where(and(eq(legalAdvice.id, adviceId), ne(legalAdvice.status, "closed")))
+        .returning({ id: legalAdvice.id })
+      if (!updated) throw new ActionError("Question introuvable ou déjà clôturée")
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "LEGAL_ADVICE_CLOSED",
+          entityType: "legal_advice",
+          entityId: adviceId,
+        },
+        tx
+      )
+    })
+    revalidateAdvice(adviceId)
+    return undefined
+  })
 }

@@ -41,6 +41,13 @@ const nextConfig = {
     unoptimized: true,
   },
   poweredByHeader: false,
+  async redirects() {
+    return [
+      // L'« assistant » était une recherche par mots-clés : il devient une FAQ guidée.
+      { source: "/assistant", destination: "/faq", permanent: true },
+      { source: "/mon-entreprise", destination: "/dashboard/entreprise", permanent: false },
+    ]
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }]
   },

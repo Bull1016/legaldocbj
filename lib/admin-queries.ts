@@ -2,7 +2,8 @@ import "server-only"
 
 import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/lib/db"
-import { auditLog, documentField, documentType, request, requestEvent, requestValue, user } from "@/lib/db/schema"
+import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
+import { alias } from "drizzle-orm/pg-core"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 
 // Lectures du back-office. Ce ne sont pas des server actions : elles sont appelées
@@ -76,7 +77,7 @@ export async function adminGetRequestDetail(id: number) {
       .where(eq(user.id, req.userId))
       .limit(1),
     db.select().from(requestValue).where(eq(requestValue.requestId, id)),
-    db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt)),
+    db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
     db
       .select({ id: user.id, name: user.name, email: user.email, role: user.role })
       .from(user)
@@ -198,4 +199,85 @@ export async function adminGetAuditLogs({
   ])
 
   return { rows, total: total?.value ?? 0, actions: actions.map((a) => a.action) }
+}
+
+export async function staffGetLegalAdvice({
+  limit = PAGE_SIZE,
+  offset = 0,
+  status,
+}: { limit?: number; offset?: number; status?: string } = {}) {
+  await requireStaff()
+  const agent = alias(user, "agent")
+  const where = status ? eq(legalAdvice.status, status) : undefined
+  const [rows, [total]] = await Promise.all([
+    db
+      .select({
+        id: legalAdvice.id,
+        subject: legalAdvice.subject,
+        category: legalAdvice.category,
+        status: legalAdvice.status,
+        createdAt: legalAdvice.createdAt,
+        clientName: user.name,
+        agentName: agent.name,
+      })
+      .from(legalAdvice)
+      .leftJoin(user, eq(user.id, legalAdvice.userId))
+      .leftJoin(agent, eq(agent.id, legalAdvice.assignedAgentId))
+      .where(where)
+      .orderBy(desc(legalAdvice.createdAt))
+      .limit(limit)
+      .offset(offset),
+    db.select({ value: count() }).from(legalAdvice).where(where),
+  ])
+  return { rows, total: total?.value ?? 0 }
+}
+
+export async function staffGetLegalAdviceDetail(id: number) {
+  await requireStaff()
+  const [row] = await db.select().from(legalAdvice).where(eq(legalAdvice.id, id)).limit(1)
+  if (!row) return null
+  const [[client], assignees, [answeredBy]] = await Promise.all([
+    db.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, row.userId)).limit(1),
+    db
+      .select({ id: user.id, name: user.name, role: user.role })
+      .from(user)
+      .where(inArray(user.role, ["admin", "agent"]))
+      .orderBy(asc(user.name)),
+    row.answeredBy
+      ? db.select({ name: user.name }).from(user).where(eq(user.id, row.answeredBy)).limit(1)
+      : Promise.resolve([] as { name: string }[]),
+  ])
+  return { advice: row, client, assignees, answeredByName: answeredBy?.name ?? null }
+}
+
+export async function adminGetTemplates() {
+  await requireAdmin()
+  return db.select().from(legalTemplate).orderBy(asc(legalTemplate.category), asc(legalTemplate.title))
+}
+
+export async function adminGetTemplate(id: number) {
+  await requireAdmin()
+  const [row] = await db.select().from(legalTemplate).where(eq(legalTemplate.id, id)).limit(1)
+  return row ?? null
+}
+
+export async function adminGetArticles() {
+  await requireAdmin()
+  return db
+    .select({
+      id: resourceArticle.id,
+      title: resourceArticle.title,
+      slug: resourceArticle.slug,
+      category: resourceArticle.category,
+      published: resourceArticle.published,
+      updatedAt: resourceArticle.updatedAt,
+    })
+    .from(resourceArticle)
+    .orderBy(desc(resourceArticle.updatedAt))
+}
+
+export async function adminGetArticle(id: number) {
+  await requireAdmin()
+  const [row] = await db.select().from(resourceArticle).where(eq(resourceArticle.id, id)).limit(1)
+  return row ?? null
 }

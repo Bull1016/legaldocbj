@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { processPaymentSuccess } from "@/lib/fedapay"
+import { markPaymentFailed, processPaymentSuccess } from "@/lib/fedapay"
 import { db } from "@/lib/db"
 import { payment } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     const isApprovedCreatedEvent = eventType === "transaction.created" && transaction.status === "approved"
 
     if (isApprovedEvent || isApprovedCreatedEvent) {
-      const reference = transaction.custom_metadata?.paymentReference || transaction.reference
+      const reference = transaction.custom_metadata?.paymentReference || transaction.merchant_reference
       const transactionId = transaction.id ? String(transaction.id) : undefined
       const mode = transaction.mode || transaction.payment_method?.name
       const providerAmount = Number(transaction.amount)
@@ -58,6 +58,17 @@ export async function POST(req: Request) {
           mode,
           amount: providerAmount,
         })
+      }
+    }
+
+    const isFailedEvent =
+      eventType === "transaction.declined" ||
+      eventType === "transaction.canceled" ||
+      (eventType === "transaction.updated" && (transaction.status === "declined" || transaction.status === "canceled"))
+    if (isFailedEvent) {
+      const reference = transaction.custom_metadata?.paymentReference || transaction.merchant_reference
+      if (reference) {
+        await markPaymentFailed(reference, transaction.status === "canceled" || eventType === "transaction.canceled" ? "canceled" : "declined")
       }
     }
 

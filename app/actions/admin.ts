@@ -8,6 +8,7 @@ import { documentField, documentType, request, requestEvent, requestValue, user 
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
+import { notifyRequestStatusChanged } from "@/lib/notifications"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import { ROLES, isStaff } from "@/lib/roles"
 import { FIELD_TYPE_VALUES, REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
@@ -36,7 +37,7 @@ export async function adminUpdateRequestStatus(
     const me = await requireStaff()
     const input = updateStatusSchema.parse({ id, status, message })
 
-    await db.transaction(async (tx) => {
+    const notification = await db.transaction(async (tx) => {
       const [req] = await tx.select().from(request).where(eq(request.id, input.id)).limit(1)
       if (!req) throw new ActionError("Demande introuvable")
       if (!canStaffTransition(req.status, input.status)) {
@@ -73,7 +74,28 @@ export async function adminUpdateRequestStatus(
         },
         tx
       )
+
+      const [client] = await tx
+        .select({ email: user.email, name: user.name, documentTypeName: documentType.name })
+        .from(user)
+        .innerJoin(documentType, eq(documentType.id, req.documentTypeId))
+        .where(eq(user.id, req.userId))
+        .limit(1)
+      return client ? { ...client, reference: req.reference } : null
     })
+
+    // E-mail après le commit : un échec d'envoi n'annule pas le changement de statut.
+    if (notification) {
+      await notifyRequestStatusChanged({
+        to: notification.email,
+        name: notification.name,
+        requestId: input.id,
+        reference: notification.reference,
+        documentTypeName: notification.documentTypeName,
+        status: input.status,
+        message: input.message,
+      })
+    }
 
     revalidatePath(`/admin/demandes/${input.id}`)
     revalidatePath("/admin")

@@ -278,6 +278,7 @@ export const payment = pgTable(
     index("payment_user_id_idx").on(table.userId),
     index("payment_transaction_id_idx").on(table.transactionId),
     index("payment_subscription_id_idx").on(table.subscriptionId),
+    index("payment_request_id_idx").on(table.requestId),
     check("payment_status_check", sql`${table.status} in ('pending', 'approved', 'declined', 'canceled')`),
     check("payment_amount_check", sql`${table.amount} >= 0`),
   ]
@@ -306,18 +307,25 @@ export const auditLog = pgTable(
 )
 
 // Legal document templates (statuts, contrats, PV)
-export const legalTemplate = pgTable("legal_template", {
-  id: serial("id").primaryKey(),
-  title: text("title").notNull(),
-  category: text("category").notNull(), // "Statuts", "Contrats", "Procès-verbaux", "Conformité"
-  description: text("description"),
-  fields: text("fields"), // JSON string defining form fields for the template
-  content: text("content").notNull(), // Markdown / template text with placeholders {{field}}
-  isFree: boolean("isFree").notNull().default(true),
-  price: integer("price").notNull().default(0),
-  createdAt: timestamp("createdAt").notNull().defaultNow(),
-  updatedAt: timestamp("updatedAt").notNull().defaultNow(),
-})
+export type TemplateField = { key: string; label: string; placeholder?: string }
+
+export const legalTemplate = pgTable(
+  "legal_template",
+  {
+    id: serial("id").primaryKey(),
+    title: text("title").notNull(),
+    category: text("category").notNull(), // "Statuts", "Contrats", "Procès-verbaux", "Conformité"
+    description: text("description"),
+    fields: jsonb("fields").$type<TemplateField[]>(), // champs à remplir ; {{key}} dans content
+    content: text("content").notNull(), // texte brut avec marqueurs {{key}} et {{date}}
+    isFree: boolean("isFree").notNull().default(true),
+    price: integer("price").notNull().default(0),
+    published: boolean("published").notNull().default(true),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [check("legal_template_price_check", sql`${table.price} >= 0`)]
+)
 
 // Legal advice & consultation tickets
 export const legalAdvice = pgTable(
@@ -333,10 +341,16 @@ export const legalAdvice = pgTable(
   status: text("status").notNull().default("pending"), // pending | assigned | answered | closed
   assignedAgentId: text("assignedAgentId").references(() => user.id, { onDelete: "set null" }),
   response: text("response"),
+  answeredBy: text("answeredBy").references(() => user.id, { onDelete: "set null" }),
+  answeredAt: timestamp("answeredAt"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
-  (table) => [index("legal_advice_user_id_idx").on(table.userId)]
+  (table) => [
+    index("legal_advice_user_id_idx").on(table.userId),
+    index("legal_advice_status_idx").on(table.status),
+    check("legal_advice_status_check", sql`${table.status} in ('pending', 'assigned', 'answered', 'closed')`),
+  ]
 )
 
 // Corporate & Legal obligations calendar/tracking
@@ -351,11 +365,16 @@ export const obligation = pgTable(
     description: text("description"),
     dueDate: timestamp("dueDate").notNull(),
     category: text("category").notNull().default("Fiscale"), // Fiscale | Sociale | Juridique
-    status: text("status").notNull().default("pending"), // pending | completed | overdue
+    // pending | completed ; « en retard » se déduit de dueDate.
+    status: text("status").notNull().default("pending"),
+    completedAt: timestamp("completedAt"),
+    reminderSentAt: timestamp("reminderSentAt"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => [
     index("obligation_company_id_idx").on(table.companyId),
+    index("obligation_due_date_idx").on(table.dueDate),
   ]
 )
 
@@ -375,6 +394,9 @@ export const subscription = pgTable(
     price: integer("price").notNull().default(0), // XOF per month
     startDate: timestamp("startDate").notNull().defaultNow(),
     endDate: timestamp("endDate"),
+    // Résiliation : l'abonnement reste actif jusqu'à endDate puis passe en canceled.
+    canceledAt: timestamp("canceledAt"),
+    reminderSentAt: timestamp("reminderSentAt"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => [

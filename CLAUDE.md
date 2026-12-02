@@ -31,13 +31,15 @@ pnpm admin:create [email] [motDePasse] [nom]   # premier admin (sinon ADMIN_MAIL
 
 ```
 app/
-  actions/        Server actions ("use server") uniquement : admin, requests, subscription, legal-advice
+  actions/        Server actions ("use server") uniquement : admin, requests, subscription, legal-advice, content, company
   api/            auth/[...all] (Better Auth), documents/[id] (téléchargement authentifié, attachment + CSP sandbox),
                   uploads (jeton de téléversement client Vercel Blob), webhooks/fedapay (signé),
-                  cron/data-retention (CRON_SECRET, vercel.json)
-  admin/          Back-office (layout : agent ou admin avec 2FA) ; journal = journal d'audit
+                  cron/data-retention et cron/daily (CRON_SECRET, vercel.json)
+  admin/          Back-office (layout : agent ou admin avec 2FA) : demandes, conseils, utilisateurs,
+                  démarches, modeles, articles, journal (journal d'audit)
   compte/securite Activation 2FA (obligatoire pour le personnel)
-  dashboard/      Espace client (layout : client ; le personnel est redirigé vers /admin)
+  dashboard/      Espace client (layout : client ; le personnel est redirigé vers /admin) : demandes
+                  (+ modifier), conseils, entreprise, abonnement, paiement/[reference] (retour FedaPay)
   …               Pages publiques (services/[slug], abonnements, ressources, simulateur, …)
 components/       Composants métier ; components/ui = shadcn Base UI
 lib/
@@ -48,7 +50,10 @@ lib/
   admin-queries.ts / queries.ts   Lectures (server-only) du back-office / de l'espace client
   roles.ts        RBAC : admin | agent | client, hasPermission/isStaff/isAdmin
   status.ts       Statuts, transitions autorisées (STAFF_STATUS_TRANSITIONS), types de champs, formatPrice
-  fedapay.ts      Création de transaction (HTTP hors transaction SQL) + processPaymentSuccess (idempotent)
+  fedapay.ts      createFedaPayTransaction (demande ou abonnement, HTTP hors transaction SQL),
+                  startRequestPayment, syncPaymentWithFedaPay, processPaymentSuccess (idempotent)
+  plans.ts        Offres d'abonnement (source unique des prix), durée 30 jours
+  notifications.ts  E-mails transactionnels (échappés, envoyés après commit)
   fedapay-webhook.ts  Vérification HMAC de la signature webhook (remplace le SDK fedapay)
   uploads.ts      Liste blanche des types, propriété des blobs, vérification des magic bytes
   audit.ts        createAuditLog
@@ -105,8 +110,12 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Statuts d'une demande : `draft → submitted → in_review → need_info ↔ submitted → completed | rejected`.
 - Une démarche (`document_type`) a des champs dynamiques (`document_field`) ; les réponses sont dans `request_value`, l'historique dans `request_event`.
 - `document_field.options` : `jsonb` (`string[]`), utilisé seulement pour le type `select`.
-- Paiement : seuls les abonnements créent une transaction FedaPay aujourd'hui ; le paiement des démarches reste à construire.
-- Le webhook FedaPay fait foi : il vérifie signature, montant et devise, puis appelle `processPaymentSuccess`.
+- Paiement à la soumission : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
+- FedaPay : la ressource est sous la clé `"v1/transaction"` (utiliser `extractFedaPayTransaction`) ; `callback_url` = page de retour client, le webhook se configure dans le tableau de bord FedaPay.
+- Abonnement : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
+- Articles en Markdown (`components/markdown.tsx`), jamais de HTML brut.
+- Le webhook FedaPay fait foi : il vérifie signature, montant et devise, puis appelle `processPaymentSuccess` (ou `markPaymentFailed`). La page de retour revérifie aussi le statut auprès de FedaPay.
+- Tâche quotidienne `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7).
 - Rétention (cron quotidien) : pièces des demandes clôturées supprimées après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans, sauf `legalHold`.
 
 ## Variables d'environnement

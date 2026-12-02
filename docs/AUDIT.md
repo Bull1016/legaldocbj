@@ -257,7 +257,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
   2. Dans la route, forcer `Content-Disposition: attachment; filename*=UTF-8''…` et un `Content-Type` issu de la liste blanche, ajouter `Content-Security-Policy: default-src 'none'; sandbox`.
   3. Idéalement servir les fichiers depuis un domaine séparé.
 
-### S3 🟠 HTML non échappé dans les articles
+### S3 🟠 HTML non échappé dans les articles — ✅ corrigé (Phase 2)
 `app/ressources/[slug]/page.tsx:119` : `dangerouslySetInnerHTML={{ __html: content }}` avec du contenu venant de la base. Il n'y a pas encore d'interface d'édition d'articles, mais le jour où il y en aura une (ou en cas d'injection SQL ailleurs), c'est une XSS sur une page publique. Rendre le contenu en Markdown via une bibliothèque qui assainit (`react-markdown` sans `rehype-raw`, ou `sanitize-html`/DOMPurify côté serveur).
 
 ### S4 🟠 Entrées des server actions non validées — ✅ corrigé (Phases 0 et 1)
@@ -333,10 +333,10 @@ Le lien « Mon espace entreprise » est affiché à tout le monde dans l'en-têt
 ### B8 🟡 L'en-tête public ignore la session — ✅ corrigé (Phase 1)
 `SiteHeader` affiche toujours « Connexion », même connecté ; aucun accès au menu utilisateur depuis les pages publiques.
 
-### B9 🟡 Le cycle « Infos requises » est inutilisable
+### B9 🟡 Le cycle « Infos requises » est inutilisable — ✅ corrigé (Phase 2)
 Quand un agent passe une demande en `need_info`, le client ne peut **que re-soumettre** (`app/dashboard/demandes/[id]/page.tsx:54-62`) : impossible de corriger un champ ou d'ajouter une pièce. Il manque un écran d'édition des brouillons / demandes en `need_info`.
 
-### B10 🟡 Aucune notification au client
+### B10 🟡 Aucune notification au client — ✅ corrigé (Phase 2)
 Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (`lib/email.ts` n'est utilisé que pour la confirmation de paiement).
 
 ### B11 🟡 Redirection vers une URL externe avec `router.push` — ✅ corrigé (Phase 1)
@@ -492,14 +492,23 @@ En plus : `getSessionUser` mémoïsée avec `React.cache`, `adminGetStats` en un
 
 **Avant de déployer** : appliquer la migration (`pnpm db:migrate`) **avant** le nouveau code ; `RESEND_API_KEY` et `EMAIL_FROM` sont désormais **indispensables** en production (sans eux, personne ne peut confirmer son e-mail ni réinitialiser son mot de passe) ; chaque agent/admin devra activer la 2FA à sa prochaine connexion.
 
-### Phase 2 — Compléter le produit (selon priorités métier)
-16. **Paiement des démarches** (le plus gros manque fonctionnel).
-17. Édition d'une demande en `need_info` + notifications e-mail à chaque changement de statut (B9, B10).
-18. Back-office et espace client pour le conseil juridique.
-19. Cycle de vie des abonnements (échéance, renouvellement, droits).
-20. Modèles juridiques et articles en base, avec back-office et rendu sûr.
-21. Module « Mon entreprise » et obligations.
-22. Assistant : vrai LLM ou renommage.
+### Phase 2 — Compléter le produit ✅ réalisée le 02/12/2026
+Choix retenus : paiement **à la soumission**, assistant **renommé en FAQ guidée**, abonnements de **30 jours renouvelés manuellement**.
+
+16. ✅ **Paiement des démarches** : une démarche payante reste en brouillon jusqu'au paiement FedaPay, puis passe automatiquement en « Soumise » (`processPaymentSuccess`). Bouton « Soumettre et payer », badge de paiement côté client et back-office, reprise d'un paiement interrompu, annulation d'un paiement en attente si le prix a changé. Page de retour `/dashboard/paiement/[reference]` qui interroge FedaPay (`syncPaymentWithFedaPay`) sans attendre le webhook ; le webhook gère aussi refus et annulations.
+   **Deux bugs FedaPay corrigés** : la réponse de l'API est sous la clé `"v1/transaction"` (le code lisait `data.v1.transaction`, donc aucun paiement réel ne pouvait aboutir) ; `callback_url` pointait vers le webhook au lieu de la page de retour du client.
+17. ✅ Modification d'une demande en brouillon ou « Infos requises » (`/dashboard/demandes/[id]/modifier`, `updateRequest` : pièces existantes conservées, remplacées supprimées du store, pas de nouveau paiement si déjà payée). E-mail au client à chaque changement de statut, avec le message de l'agent (`lib/notifications.ts`, envoyé après le commit) (B9, B10).
+18. ✅ Conseil juridique : back-office `/admin/conseils` (filtres, assignation, réponse, clôture, journalisés) et espace client `/dashboard/conseils` ; e-mail quand un juriste répond.
+19. ✅ Abonnements : offres centralisées dans `lib/plans.ts` ; activation = 30 jours, renouvellement cumulatif (à partir de l'échéance en cours), changement d'offre qui arrête l'ancien abonnement, résiliation à l'échéance (et annulation de la résiliation), page `/dashboard/abonnement` avec historique. Tâche quotidienne `/api/cron/daily` : expiration, rappel 5 jours avant l'échéance, rappel des obligations 7 jours avant (envois idempotents). Droit associé au plan : accès aux modèles réservés.
+20. ✅ Modèles et articles **en base**, back-office admin (`/admin/modeles`, `/admin/articles`). Articles en **Markdown** rendus par `react-markdown` sans HTML brut ni liens `javascript:` (S3 corrigé, `dangerouslySetInnerHTML` supprimé). Modèles « abonnés » : texte jamais envoyé au navigateur d'un non-abonné. Contenus codés en dur déplacés dans le seed.
+21. ✅ Module « Mon entreprise » dans l'espace client (`/dashboard/entreprise`, `/mon-entreprise` y redirige) : création/modification (forme, RCCM, IFU à 13 chiffres, capital, siège), calendrier des obligations (ajout, fait/à refaire, suppression, retard calculé), rattachement facultatif d'une demande à une entreprise (propriété vérifiée).
+22. ✅ « Assistant » remplacé par une FAQ guidée honnête (`/faq`, recherche, redirection permanente depuis `/assistant`).
+
+Migration `drizzle/0003_phase2-product.sql` : colonnes de suivi (réponses, résiliation, rappels), `legal_template.fields` en `jsonb`, index ; les abonnements actifs sans échéance reçoivent **30 jours de grâce** à partir de la migration.
+
+**Vérifié** sur PostgreSQL local jetable : migration 0003 sur données historiques et base vierge ; dans le navigateur, démarche payante → paiement simulé → soumise et payée ; « Infos requises » + e-mail → modification → re-soumission sans repaiement ; question juridique → réponse admin + e-mail ; entreprise (IFU invalide refusé) + obligation ; souscription → abonnement actif 30 jours → renouvellement à 60 jours → modèle réservé débloqué (et absent du HTML pour un anonyme) ; tâche quotidienne (rappels uniques, expiration, 401 sans secret) ; article piégé (`<script>`, `onerror`, `javascript:`) neutralisé.
+**Non vérifié** : paiement FedaPay réel (sandbox avec clé) et webhook signé, envoi Resend, téléversement Blob, résiliation dans le navigateur.
+**Reste à décider côté métier** : autres droits liés aux offres (consultations incluses, formalités illimitées), achat à l'unité des modèles payants, export PDF/DOCX des modèles.
 
 ### Phase 3 — Qualité continue
 23. Tests unitaires et E2E sur les parcours critiques (démarche, paiement, webhook, cron).

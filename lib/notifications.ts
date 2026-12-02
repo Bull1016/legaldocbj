@@ -1,0 +1,122 @@
+import "server-only"
+
+import { sendEmail } from "@/lib/email"
+import { escapeHtml } from "@/lib/html"
+import { formatPrice, STATUS_LABELS, type RequestStatus } from "@/lib/status"
+
+// E-mails transactionnels. Toujours appelés APRÈS la transaction SQL ;
+// un échec d'envoi est journalisé sans faire échouer l'action.
+
+function appUrl(path: string) {
+  const base = process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_URL || "http://localhost:3000"
+  return `${base.replace(/\/$/, "")}${path}`
+}
+
+function layout(title: string, body: string, cta?: { href: string; label: string }) {
+  const button = cta
+    ? `<p><a href="${escapeHtml(cta.href)}" style="display:inline-block;background:#1d4ed8;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">${escapeHtml(cta.label)}</a></p>`
+    : ""
+  return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#141a29">
+<h2 style="font-size:20px">${escapeHtml(title)}</h2>${body}${button}
+<p style="color:#6b7280;font-size:12px;margin-top:32px">LegalDoc BJ — e-mail automatique, merci de ne pas y répondre.</p></div>`
+}
+
+function paragraphs(text: string) {
+  return text
+    .split(/\n{2,}/)
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
+    .join("")
+}
+
+async function safeSend(to: string, subject: string, html: string) {
+  try {
+    await sendEmail({ to, subject, html })
+  } catch (error) {
+    console.error("Envoi d'e-mail impossible :", error)
+  }
+}
+
+export async function notifyRequestStatusChanged(input: {
+  to: string
+  name: string
+  requestId: number
+  reference: string
+  documentTypeName: string
+  status: RequestStatus
+  message?: string | null
+}) {
+  const label = STATUS_LABELS[input.status]
+  const intro =
+    input.status === "need_info"
+      ? "Des informations complémentaires sont nécessaires pour poursuivre le traitement de votre demande. Vous pouvez la modifier depuis votre espace."
+      : `Le statut de votre demande est désormais : « ${label} ».`
+  await safeSend(
+    input.to,
+    `${label} — ${input.documentTypeName} (${input.reference})`,
+    layout(
+      `Votre demande ${input.reference}`,
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>${escapeHtml(intro)}</p>${
+        input.message ? `<p><strong>Message de l'agent :</strong></p>${paragraphs(input.message)}` : ""
+      }`,
+      { href: appUrl(`/dashboard/demandes/${input.requestId}`), label: "Voir ma demande" }
+    )
+  )
+}
+
+export async function notifyPaymentConfirmed(input: { to: string; reference: string; amount: number; path: string }) {
+  await safeSend(
+    input.to,
+    `Confirmation de votre paiement - Ref: ${input.reference}`,
+    layout(
+      "Paiement confirmé",
+      `<p>Votre paiement de <strong>${escapeHtml(formatPrice(input.amount))}</strong> a bien été reçu.</p><p>Merci de votre confiance !</p>`,
+      { href: appUrl(input.path), label: "Accéder à mon espace" }
+    )
+  )
+}
+
+export async function notifyLegalAdviceAnswered(input: { to: string; name: string; adviceId: number; subject: string }) {
+  await safeSend(
+    input.to,
+    `Réponse à votre question : ${input.subject}`,
+    layout(
+      "Un juriste vous a répondu",
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>Votre question « ${escapeHtml(input.subject)} » a reçu une réponse.</p>`,
+      { href: appUrl(`/dashboard/conseils/${input.adviceId}`), label: "Lire la réponse" }
+    )
+  )
+}
+
+export async function notifySubscriptionExpiring(input: { to: string; name: string; planName: string; endDate: Date }) {
+  await safeSend(
+    input.to,
+    `Votre abonnement ${input.planName} arrive à échéance`,
+    layout(
+      "Renouvelez votre abonnement",
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>Votre abonnement <strong>${escapeHtml(input.planName)}</strong> prend fin le ${escapeHtml(
+        input.endDate.toLocaleDateString("fr-FR")
+      )}. Renouvelez-le pour continuer à bénéficier de vos services.</p>`,
+      { href: appUrl("/dashboard/abonnement"), label: "Renouveler" }
+    )
+  )
+}
+
+export async function notifyObligationDue(input: {
+  to: string
+  name: string
+  companyName: string
+  title: string
+  dueDate: Date
+}) {
+  await safeSend(
+    input.to,
+    `Échéance proche : ${input.title}`,
+    layout(
+      "Rappel d'échéance",
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>L'obligation « ${escapeHtml(input.title)} » de ${escapeHtml(
+        input.companyName
+      )} arrive à échéance le ${escapeHtml(input.dueDate.toLocaleDateString("fr-FR"))}.</p>`,
+      { href: appUrl("/dashboard/entreprise"), label: "Voir mon calendrier" }
+    )
+  )
+}

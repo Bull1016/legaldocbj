@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft, ScrollText } from "lucide-react"
+import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft, ScrollText, MessagesSquare, FileSignature, Newspaper } from "lucide-react"
 import { isAdmin } from "@/lib/roles"
 import { getStaffPageUser } from "@/lib/authz"
 import { Logo } from "@/components/brand"
@@ -15,10 +15,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const adminNav = [
     { href: "/admin", label: "Vue d'ensemble", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     { href: "/admin/demandes", label: "Toutes les demandes", icon: <FolderOpen className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { href: "/admin/conseils", label: "Conseils juridiques", icon: <MessagesSquare className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     ...(isUserAdmin
       ? [
           { href: "/admin/utilisateurs", label: "Utilisateurs & Rôles", icon: <Users className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/demarches", label: "Gestion des démarches", icon: <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/modeles", label: "Modèles d'actes", icon: <FileSignature className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/articles", label: "Articles & guides", icon: <Newspaper className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/journal", label: "Journal d'audit", icon: <ScrollText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
         ]
       : []),

@@ -4,14 +4,11 @@ import { LayoutDashboard, FilePlus2, FolderOpen, Plus, Inbox } from "lucide-reac
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
+import { clientNav } from "@/components/client-nav"
 import { StatusBadge } from "@/components/status-badge"
 import { getSessionUser } from "@/lib/session"
 import { getMyRequests } from "@/lib/queries"
 
-const clientNav = [
-  { href: "/dashboard", label: "Tableau de bord", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
-  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: <FilePlus2 className="h-4 w-4 shrink-0" aria-hidden="true" /> },
-]
 
 export default async function ClientDashboardPage() {
   const user = await getSessionUser()

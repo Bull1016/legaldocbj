@@ -1,8 +1,8 @@
 import { db } from "@/lib/db"
 import "server-only"
 
-import { documentType, documentField, request, requestEvent, requestValue } from "@/lib/db/schema"
-import { and, asc, desc, eq } from "drizzle-orm"
+import { company, documentType, documentField, legalAdvice, obligation, payment, request, requestEvent, requestValue, subscription } from "@/lib/db/schema"
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm"
 import { requireUser } from "@/lib/session"
 
 // Public: list active document types (the service catalogue).
@@ -63,7 +63,7 @@ export async function getMyRequestDetail(id: number) {
   const [[docType], values, events, fields] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db.select().from(requestValue).where(eq(requestValue.requestId, id)),
-    db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt)),
+    db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
     // Archivés compris : l'historique garde ses libellés.
     db
       .select()
@@ -73,4 +73,69 @@ export async function getMyRequestDetail(id: number) {
   ])
 
   return { request: req, documentType: docType, values, events, fields }
+}
+
+export async function getMyLegalAdvice() {
+  const user = await requireUser()
+  return db
+    .select({
+      id: legalAdvice.id,
+      subject: legalAdvice.subject,
+      category: legalAdvice.category,
+      status: legalAdvice.status,
+      createdAt: legalAdvice.createdAt,
+      answeredAt: legalAdvice.answeredAt,
+    })
+    .from(legalAdvice)
+    .where(eq(legalAdvice.userId, user.id))
+    .orderBy(desc(legalAdvice.createdAt))
+}
+
+export async function getMyLegalAdviceDetail(id: number) {
+  const user = await requireUser()
+  const [row] = await db
+    .select()
+    .from(legalAdvice)
+    .where(and(eq(legalAdvice.id, id), eq(legalAdvice.userId, user.id)))
+    .limit(1)
+  return row ?? null
+}
+
+/** Abonnement courant (actif, sinon en attente) et historique des paiements. */
+export async function getMySubscription() {
+  const user = await requireUser()
+  const subs = await db
+    .select()
+    .from(subscription)
+    .where(and(eq(subscription.userId, user.id), inArray(subscription.status, ["active", "pending"])))
+    .orderBy(desc(subscription.createdAt))
+  const current = subs.find((s) => s.status === "active") ?? subs.find((s) => s.status === "pending") ?? null
+
+  const payments = await db
+    .select({
+      id: payment.id,
+      reference: payment.reference,
+      amount: payment.amount,
+      status: payment.status,
+      createdAt: payment.createdAt,
+    })
+    .from(payment)
+    .where(and(eq(payment.userId, user.id), isNotNull(payment.subscriptionId)))
+    .orderBy(desc(payment.createdAt))
+    .limit(12)
+
+  return { current, payments }
+}
+
+export async function getMyCompanies() {
+  const user = await requireUser()
+  const companies = await db.select().from(company).where(eq(company.userId, user.id)).orderBy(asc(company.createdAt))
+  const obligations = companies.length
+    ? await db
+        .select()
+        .from(obligation)
+        .where(inArray(obligation.companyId, companies.map((c) => c.id)))
+        .orderBy(asc(obligation.dueDate))
+    : []
+  return { companies, obligations }
 }

@@ -1,7 +1,10 @@
+import "server-only"
+
 import { db } from "@/lib/db"
-import { payment, request, subscription, user } from "@/lib/db/schema"
+import { documentType, payment, request, requestEvent, subscription, user } from "@/lib/db/schema"
 import { createAuditLog } from "@/lib/audit"
-import { sendEmail } from "@/lib/email"
+import { notifyPaymentConfirmed } from "@/lib/notifications"
+import { SUBSCRIPTION_PERIOD_DAYS, addDays } from "@/lib/plans"
 import { eq, and, desc, ne, sql } from "drizzle-orm"
 
 const FEDAPAY_TIMEOUT_MS = 15_000
@@ -35,54 +38,86 @@ export function isSimulatedPaymentAllowed() {
   return environment === "sandbox" && !secretKey && process.env.NODE_ENV !== "production"
 }
 
+function appUrl(path: string) {
+  const base = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+  return `${base.replace(/\/$/, "")}${path}`
+}
+
+type FedaPayTransaction = {
+  id?: number | string
+  status?: string
+  amount?: number | string
+  currency?: { iso?: string }
+  custom_metadata?: { paymentReference?: string }
+  merchant_reference?: string
+  mode?: string
+}
+
+/**
+ * L'API FedaPay renvoie la ressource sous une clé versionnée (`"v1/transaction"`) ;
+ * le SDK officiel retire ce préfixe. On accepte les deux formes.
+ */
+export function extractFedaPayTransaction(data: unknown): FedaPayTransaction | undefined {
+  if (!data || typeof data !== "object") return undefined
+  const record = data as Record<string, unknown>
+  const candidate = record["v1/transaction"] ?? record.transaction ?? (record.v1 as Record<string, unknown> | undefined)?.transaction
+  return candidate && typeof candidate === "object" ? (candidate as FedaPayTransaction) : undefined
+}
+
+type PaymentTarget = { requestId: number; subscriptionId?: undefined } | { subscriptionId: number; requestId?: undefined }
+
 export async function createFedaPayTransaction({
   userId,
   userEmail,
   userName,
-  requestId,
-  subscriptionId,
+  target,
   amount,
   description,
 }: {
   userId: string
   userEmail: string
   userName: string
-  requestId?: number
-  subscriptionId?: number
+  target: PaymentTarget
   amount: number // in XOF
   description: string
 }) {
   const { secretKey, baseUrl } = getFedaPayConfig()
   const simulationAllowed = isSimulatedPaymentAllowed()
+  const lockKey = target.requestId ? `payment:request:${target.requestId}` : `payment:subscription:${target.subscriptionId}`
+  const targetFilter = target.requestId
+    ? eq(payment.requestId, target.requestId)
+    : eq(payment.subscriptionId, target.subscriptionId!)
 
   // 1. Réserver (ou réutiliser) le paiement local, sous verrou, sans appel HTTP
   //    dans la transaction SQL.
   const reservation = await db.transaction(async (tx) => {
-    if (subscriptionId) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`payment:subscription:${subscriptionId}`}))`)
-    }
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`)
 
-    const [existingPayment] = subscriptionId
-      ? await tx
-          .select()
-          .from(payment)
-          .where(and(eq(payment.subscriptionId, subscriptionId), eq(payment.status, "pending")))
-          .orderBy(desc(payment.createdAt))
-          .limit(1)
-      : []
+    const [existingPayment] = await tx
+      .select()
+      .from(payment)
+      .where(and(targetFilter, eq(payment.status, "pending")))
+      .orderBy(desc(payment.createdAt))
+      .limit(1)
 
-    if (existingPayment?.paymentUrl) {
+    // Le prix a changé depuis : on n'encaisse pas l'ancien montant.
+    const priceChanged = existingPayment && existingPayment.amount !== amount
+
+    if (existingPayment?.paymentUrl && !priceChanged) {
       return { kind: "ready" as const, payment: existingPayment }
     }
 
-    if (existingPayment && !existingPayment.transactionId) {
+    if (existingPayment && !existingPayment.transactionId && !priceChanged) {
       const age = Date.now() - existingPayment.updatedAt.getTime()
       if (age < STALE_INITIALIZATION_MS) {
         // Une autre requête est peut-être en train de créer la transaction.
         return { kind: "busy" as const }
       }
-      // Création interrompue (erreur réseau, 5xx, réponse invalide) : on abandonne
-      // ce paiement pour ne pas bloquer l'utilisateur indéfiniment.
+    }
+
+    if (existingPayment && (priceChanged || !existingPayment.transactionId)) {
+      // Création interrompue ou montant obsolète : on abandonne ce paiement
+      // pour ne pas bloquer l'utilisateur indéfiniment.
       await tx
         .update(payment)
         .set({ status: "canceled", updatedAt: new Date() })
@@ -90,7 +125,7 @@ export async function createFedaPayTransaction({
       await createAuditLog({
         actorId: userId,
         actorRole: "system",
-        action: "PAYMENT_INITIALIZATION_EXPIRED",
+        action: priceChanged ? "PAYMENT_CANCELED_PRICE_CHANGED" : "PAYMENT_INITIALIZATION_EXPIRED",
         entityType: "payment",
         entityId: existingPayment.id,
         details: { reference: existingPayment.reference },
@@ -105,14 +140,21 @@ export async function createFedaPayTransaction({
       .values({
         reference: `PAY-${crypto.randomUUID()}`,
         userId,
-        requestId: requestId || null,
-        subscriptionId: subscriptionId || null,
+        requestId: target.requestId ?? null,
+        subscriptionId: target.subscriptionId ?? null,
         amount,
         currency: "XOF",
         provider: "fedapay",
         status: "pending",
       })
       .returning()
+
+    if (target.requestId) {
+      await tx
+        .update(request)
+        .set({ paymentStatus: "pending", updatedAt: new Date() })
+        .where(and(eq(request.id, target.requestId), ne(request.paymentStatus, "paid")))
+    }
     return { kind: "new" as const, payment: created }
   })
 
@@ -154,11 +196,19 @@ export async function createFedaPayTransaction({
         .update(payment)
         .set({ status: "declined", updatedAt: new Date() })
         .where(eq(payment.id, pendingPayment.id))
-      if (subscriptionId) {
+      if (target.subscriptionId) {
+        // Seul un abonnement jamais activé est annulé ; un renouvellement raté
+        // laisse l'abonnement en cours intact.
         await tx
           .update(subscription)
           .set({ status: "canceled" })
-          .where(eq(subscription.id, subscriptionId))
+          .where(and(eq(subscription.id, target.subscriptionId), eq(subscription.status, "pending")))
+      }
+      if (target.requestId) {
+        await tx
+          .update(request)
+          .set({ paymentStatus: "unpaid", updatedAt: new Date() })
+          .where(and(eq(request.id, target.requestId), eq(request.paymentStatus, "pending")))
       }
     })
     return { success: false as const, error }
@@ -181,16 +231,18 @@ export async function createFedaPayTransaction({
             amount,
             currency: { iso: "XOF" },
             merchant_reference: reference,
-            callback_url: `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/webhooks/fedapay`,
+            // Page où FedaPay renvoie le client après paiement (le webhook est
+            // configuré séparément dans le tableau de bord FedaPay).
+            callback_url: appUrl(`/dashboard/paiement/${reference}`),
             customer: {
               email: userEmail,
               firstname: userName.split(" ")[0] || userName,
-              lastname: userName.split(" ")[1] || "Client",
+              lastname: userName.split(" ").slice(1).join(" ") || "Client",
             },
             custom_metadata: {
               paymentReference: reference,
-              requestId,
-              subscriptionId,
+              requestId: target.requestId,
+              subscriptionId: target.subscriptionId,
             },
           }),
         })
@@ -203,8 +255,7 @@ export async function createFedaPayTransaction({
           return markCreationFailed("Échec de la création de la transaction FedaPay")
         }
 
-        const data = await response.json()
-        const fedapayTx = data.v1?.transaction || data.transaction
+        const fedapayTx = extractFedaPayTransaction(await response.json())
         if (!fedapayTx?.id) {
           return { success: false as const, error: "Réponse de création FedaPay invalide" }
         }
@@ -251,6 +302,56 @@ export async function createFedaPayTransaction({
   return markCreationFailed("Configuration FedaPay invalide")
 }
 
+/**
+ * Au retour du client sur le site, interroge FedaPay pour ne pas dépendre
+ * uniquement du webhook (qui peut arriver en retard ou être mal configuré).
+ */
+export async function syncPaymentWithFedaPay(reference: string) {
+  const { secretKey, baseUrl } = getFedaPayConfig()
+  if (!secretKey) return
+
+  const [stored] = await db.select().from(payment).where(eq(payment.reference, reference)).limit(1)
+  if (!stored || stored.status !== "pending" || !stored.transactionId) return
+
+  try {
+    const response = await fetch(`${baseUrl}/transactions/${stored.transactionId}`, {
+      signal: AbortSignal.timeout(FEDAPAY_TIMEOUT_MS),
+      headers: { Authorization: `Bearer ${secretKey}` },
+    })
+    if (!response.ok) return
+    const tx = extractFedaPayTransaction(await response.json())
+    if (!tx) return
+
+    if (tx.status === "approved") {
+      if (Number(tx.amount) !== stored.amount || (tx.currency?.iso ?? "XOF") !== stored.currency) {
+        console.error("Montant FedaPay incohérent pour", reference)
+        return
+      }
+      await processPaymentSuccess({ reference, transactionId: String(tx.id), mode: tx.mode })
+    } else if (tx.status === "declined" || tx.status === "canceled") {
+      await markPaymentFailed(reference, tx.status)
+    }
+  } catch (error) {
+    console.error("Synchronisation FedaPay impossible :", error)
+  }
+}
+
+export async function markPaymentFailed(reference: string, status: "declined" | "canceled") {
+  await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(payment)
+      .set({ status, updatedAt: new Date() })
+      .where(and(eq(payment.reference, reference), eq(payment.status, "pending")))
+      .returning()
+    if (updated?.requestId) {
+      await tx
+        .update(request)
+        .set({ paymentStatus: "unpaid", updatedAt: new Date() })
+        .where(and(eq(request.id, updated.requestId), eq(request.paymentStatus, "pending")))
+    }
+  })
+}
+
 export async function processPaymentSuccess({
   reference,
   transactionId,
@@ -273,38 +374,68 @@ export async function processPaymentSuccess({
       throw new Error("Le montant du paiement ne correspond pas")
     }
 
-    async function activateSubscription() {
-      if (existingPayment.subscriptionId) {
-        await tx
-          .update(subscription)
-          .set({ status: "active", startDate: new Date() })
-          .where(and(eq(subscription.id, existingPayment.subscriptionId), ne(subscription.status, "active")))
-      }
-    }
-
     if (existingPayment.status === "approved") {
-      await activateSubscription()
       return { alreadyApproved: true as const, payment: existingPayment }
     }
 
+    const now = new Date()
     await tx
       .update(payment)
       .set({
         status: "approved",
         transactionId: transactionId || existingPayment.transactionId,
         mode: mode || "Mobile Money / Carte",
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where(eq(payment.id, existingPayment.id))
 
     if (existingPayment.requestId) {
-      await tx
-        .update(request)
-        .set({ paymentStatus: "paid", updatedAt: new Date() })
-        .where(eq(request.id, existingPayment.requestId))
+      const [req] = await tx.select().from(request).where(eq(request.id, existingPayment.requestId)).for("update")
+      if (req) {
+        // Paiement à la soumission : un brouillon payé part chez les agents.
+        const submitNow = req.status === "draft"
+        await tx
+          .update(request)
+          .set({ paymentStatus: "paid", ...(submitNow ? { status: "submitted" } : {}), updatedAt: now })
+          .where(eq(request.id, req.id))
+        await tx.insert(requestEvent).values({
+          requestId: req.id,
+          actorId: existingPayment.userId,
+          actorName: null,
+          type: submitNow ? "submitted" : "paid",
+          message: submitNow ? "Paiement reçu, demande soumise" : "Paiement reçu",
+        })
+      }
     }
 
-    await activateSubscription()
+    if (existingPayment.subscriptionId) {
+      const [sub] = await tx
+        .select()
+        .from(subscription)
+        .where(eq(subscription.id, existingPayment.subscriptionId))
+        .for("update")
+      if (sub) {
+        // Renouvellement : on prolonge à partir de l'échéance en cours si elle n'est pas passée.
+        const base = sub.status === "active" && sub.endDate && sub.endDate > now ? sub.endDate : now
+        await tx
+          .update(subscription)
+          .set({
+            status: "active",
+            startDate: sub.status === "active" ? sub.startDate : now,
+            endDate: addDays(base, SUBSCRIPTION_PERIOD_DAYS),
+            canceledAt: null,
+            reminderSentAt: null,
+          })
+          .where(eq(subscription.id, sub.id))
+        // Changement d'offre : l'ancien abonnement actif de la société s'arrête.
+        await tx
+          .update(subscription)
+          .set({ status: "canceled", canceledAt: now })
+          .where(
+            and(eq(subscription.companyId, sub.companyId), eq(subscription.status, "active"), ne(subscription.id, sub.id))
+          )
+      }
+    }
 
     await createAuditLog(
       {
@@ -327,12 +458,37 @@ export async function processPaymentSuccess({
 
   const [userRecord] = await db.select({ email: user.email }).from(user).where(eq(user.id, outcome.payment.userId))
   if (userRecord?.email) {
-    await sendEmail({
+    await notifyPaymentConfirmed({
       to: userRecord.email,
-      subject: `Confirmation de votre paiement - Ref: ${reference}`,
-      html: `<p>Votre paiement de <strong>${outcome.payment.amount.toLocaleString("fr-FR")} XOF</strong> a bien été reçu et validé par LegalDoc BJ.</p><p>Merci de votre confiance !</p>`,
+      reference,
+      amount: outcome.payment.amount,
+      path: outcome.payment.requestId ? `/dashboard/demandes/${outcome.payment.requestId}` : "/dashboard/abonnement",
     })
   }
 
   return { success: true, message: "Paiement validé avec succès" }
 }
+
+/** Démarre (ou reprend) le paiement d'une demande payante. */
+export async function startRequestPayment(input: {
+  requestId: number
+  user: { id: string; email: string; name: string }
+}) {
+  const [row] = await db
+    .select({ id: request.id, reference: request.reference, price: documentType.price, name: documentType.name })
+    .from(request)
+    .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
+    .where(and(eq(request.id, input.requestId), eq(request.userId, input.user.id)))
+    .limit(1)
+  if (!row) return { success: false as const, error: "Demande introuvable" }
+
+  return createFedaPayTransaction({
+    userId: input.user.id,
+    userEmail: input.user.email,
+    userName: input.user.name,
+    target: { requestId: row.id },
+    amount: row.price,
+    description: `LegalDoc BJ - ${row.name} (${row.reference})`,
+  })
+}
+

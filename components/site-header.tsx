@@ -18,6 +18,7 @@ const NAV_LINKS = [
   { href: "/simulateur", label: "Simulateur" },
   { href: "/abonnements", label: "Solutions Entreprises" },
   { href: "/ressources", label: "Ressources" },
+  { href: "/faq", label: "FAQ" },
 ]
 
 export function SiteHeader() {
@@ -60,7 +61,7 @@ export function SiteHeader() {
 
         <div className="flex items-center gap-2">
           <Link
-            href="/mon-entreprise"
+            href="/dashboard/entreprise"
             className={cn(buttonVariants({ size: "sm" }), "hidden sm:inline-flex font-semibold")}
           >
             Mon espace entreprise
@@ -116,7 +117,7 @@ export function SiteHeader() {
                 ))}
                 <div className="my-2 border-t border-border" />
                 <Link
-                  href="/mon-entreprise"
+                  href="/dashboard/entreprise"
                   onClick={() => setOpen(false)}
                   className={cn(buttonVariants({ size: "sm" }), "font-semibold w-full text-center justify-center")}
                 >

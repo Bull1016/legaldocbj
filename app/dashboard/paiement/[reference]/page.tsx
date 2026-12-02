@@ -1,16 +1,19 @@
-import { db } from "@/lib/db"
-import { payment, request, documentType } from "@/lib/db/schema"
-import { getSessionUser, requireUser } from "@/lib/session"
-import { eq } from "drizzle-orm"
+import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
+import { eq } from "drizzle-orm"
+import { CheckCircle2, Clock, CreditCard, XCircle } from "lucide-react"
+import { db } from "@/lib/db"
+import { documentType, payment, request } from "@/lib/db/schema"
+import { getSessionUser, requireUser } from "@/lib/session"
 import { SiteHeader } from "@/components/site-header"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { isSimulatedPaymentAllowed, processPaymentSuccess } from "@/lib/fedapay"
-import { CheckCircle2, CreditCard, Smartphone } from "lucide-react"
+import { isSimulatedPaymentAllowed, processPaymentSuccess, syncPaymentWithFedaPay } from "@/lib/fedapay"
+import { formatPrice } from "@/lib/status"
 
 export const dynamic = "force-dynamic"
 
+// Page de retour FedaPay (callback_url) et guichet de simulation en local.
 export default async function PaymentCheckoutPage({
   params,
   searchParams,
@@ -19,29 +22,33 @@ export default async function PaymentCheckoutPage({
   searchParams: Promise<{ simulated?: string }>
 }) {
   const user = await getSessionUser()
+  if (!user) redirect("/sign-in?next=/dashboard")
   const { reference } = await params
   const { simulated } = await searchParams
-  if (!user) redirect("/sign-in?next=/dashboard")
 
   const isSimulatedAllowed = isSimulatedPaymentAllowed() && simulated === "true"
 
-  const [payRecord] = await db.select().from(payment).where(eq(payment.reference, reference))
-
+  let [payRecord] = await db.select().from(payment).where(eq(payment.reference, reference))
   if (!payRecord || payRecord.userId !== user.id) {
     notFound()
   }
 
-  let reqDetails = null
-  let docTypeDetails = null
-
-  if (payRecord.requestId) {
-    const [req] = await db.select().from(request).where(eq(request.id, payRecord.requestId))
-    reqDetails = req
-    if (req) {
-      const [doc] = await db.select().from(documentType).where(eq(documentType.id, req.documentTypeId))
-      docTypeDetails = doc
-    }
+  // Le webhook peut arriver après le retour du client : on interroge FedaPay.
+  if (payRecord.status === "pending" && payRecord.transactionId) {
+    await syncPaymentWithFedaPay(reference)
+    ;[payRecord] = await db.select().from(payment).where(eq(payment.reference, reference))
   }
+
+  let label = "Abonnement LegalDoc BJ"
+  if (payRecord.requestId) {
+    const [row] = await db
+      .select({ name: documentType.name, reference: request.reference })
+      .from(request)
+      .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
+      .where(eq(request.id, payRecord.requestId))
+    if (row) label = `${row.name} (${row.reference})`
+  }
+  const destination = payRecord.requestId ? `/dashboard/demandes/${payRecord.requestId}` : "/dashboard/abonnement"
 
   async function handleSimulateSuccess() {
     "use server"
@@ -58,73 +65,72 @@ export default async function PaymentCheckoutPage({
       transactionId: `SIM-${crypto.randomUUID()}`,
       mode: "MTN Mobile Money Sandbox",
     })
-    if (currentPay.requestId) {
-      redirect(`/dashboard/demandes/${currentPay.requestId}`)
-    }
-    redirect("/dashboard?payment=success")
+    redirect(currentPay.requestId ? `/dashboard/demandes/${currentPay.requestId}` : "/dashboard/abonnement")
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="flex-1 container mx-auto px-4 py-12 max-w-xl">
-        <Card className="shadow-lg border-slate-200">
-          <CardHeader className="bg-slate-900 text-white rounded-t-xl py-6">
-            <CardTitle className="text-xl flex items-center gap-2">
-              <CreditCard className="w-5 h-5 text-emerald-400" /> Guichet de Paiement FedaPay
+      <main className="container mx-auto max-w-xl flex-1 px-4 py-12">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-xl">
+              <CreditCard className="h-5 w-5 text-primary" aria-hidden="true" /> Paiement
             </CardTitle>
-            <CardDescription className="text-slate-300">
-              Référence transaction : <span className="font-mono text-emerald-300">{reference}</span>
+            <CardDescription>
+              Référence : <span className="font-mono">{reference}</span>
             </CardDescription>
           </CardHeader>
-          <CardContent className="p-6 space-y-6">
-            <div className="bg-slate-100 p-4 rounded-lg flex justify-between items-center border border-slate-200">
+          <CardContent className="space-y-6">
+            <div className="flex items-center justify-between rounded-lg border border-border bg-muted/40 p-4">
               <div>
-                <p className="text-sm text-slate-600 font-medium">Service / Demande</p>
-                <p className="font-semibold text-slate-900">{docTypeDetails?.name || "Prestation LegalDoc BJ"}</p>
+                <p className="text-sm text-muted-foreground">Objet</p>
+                <p className="font-semibold">{label}</p>
               </div>
-              <div className="text-right">
-                <p className="text-sm text-slate-600 font-medium">Montant à payer</p>
-                <p className="text-2xl font-bold text-emerald-600">{payRecord.amount.toLocaleString()} XOF</p>
-              </div>
+              <p className="text-xl font-bold">{formatPrice(payRecord.amount)}</p>
             </div>
 
             {payRecord.status === "approved" ? (
-              <div className="p-6 bg-emerald-50 rounded-xl border border-emerald-200 text-center space-y-3">
-                <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h3 className="text-lg font-bold text-emerald-900">Paiement déjà confirmé !</h3>
-                <p className="text-sm text-emerald-700">Votre démarche est en cours de traitement par nos agents.</p>
+              <div className="space-y-2 rounded-xl border border-success/30 bg-success/10 p-6 text-center">
+                <CheckCircle2 className="mx-auto h-10 w-10 text-success" aria-hidden="true" />
+                <h2 className="text-lg font-semibold">Paiement confirmé</h2>
+                <p className="text-sm text-muted-foreground">Merci ! Un e-mail de confirmation vous a été envoyé.</p>
               </div>
-            ) : (
-              <div className="space-y-4">
-                <h3 className="font-medium text-slate-800 text-sm">Sélectionnez le mode de paiement :</h3>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="p-4 border rounded-xl border-emerald-500 bg-emerald-50/50 flex flex-col items-center justify-center gap-2 text-center cursor-pointer">
-                    <Smartphone className="w-6 h-6 text-emerald-600" />
-                    <span className="text-xs font-semibold text-slate-800">Mobile Money (MTN / Moov)</span>
-                  </div>
-                  <div className="p-4 border rounded-xl border-slate-200 flex flex-col items-center justify-center gap-2 text-center opacity-70">
-                    <CreditCard className="w-6 h-6 text-slate-600" />
-                    <span className="text-xs font-semibold text-slate-800">Carte Visa / Mastercard</span>
-                  </div>
-                </div>
-
-                {isSimulatedAllowed ? (
-                  <form action={handleSimulateSuccess} className="pt-4">
-                    <Button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-6 text-base rounded-xl shadow-md">
-                      Payer {payRecord.amount.toLocaleString()} XOF maintenant (Sandbox)
-                    </Button>
-                  </form>
-                ) : (
-                  <p className="text-xs text-slate-500 text-center pt-2">
-                    Veuillez procéder au paiement via le guichet sécurisé FedaPay.
-                  </p>
+            ) : payRecord.status === "pending" ? (
+              <div className="space-y-2 rounded-xl border border-warning/30 bg-warning/10 p-6 text-center">
+                <Clock className="mx-auto h-10 w-10 text-warning" aria-hidden="true" />
+                <h2 className="text-lg font-semibold">Paiement en attente de confirmation</h2>
+                <p className="text-sm text-muted-foreground">
+                  Si vous venez de payer, la confirmation peut prendre quelques instants. Rechargez la page.
+                </p>
+                {payRecord.paymentUrl && !payRecord.paymentUrl.startsWith("/") && (
+                  <a href={payRecord.paymentUrl} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                    Reprendre le paiement sur FedaPay
+                  </a>
                 )}
               </div>
+            ) : (
+              <div className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/10 p-6 text-center">
+                <XCircle className="mx-auto h-10 w-10 text-destructive" aria-hidden="true" />
+                <h2 className="text-lg font-semibold">Paiement non abouti</h2>
+                <p className="text-sm text-muted-foreground">
+                  Aucun montant n&apos;a été débité. Vous pouvez relancer le paiement depuis votre espace.
+                </p>
+              </div>
+            )}
+
+            {isSimulatedAllowed && payRecord.status === "pending" && (
+              <form action={handleSimulateSuccess}>
+                <Button type="submit" className="w-full">
+                  Simuler le paiement de {formatPrice(payRecord.amount)} (développement)
+                </Button>
+              </form>
             )}
           </CardContent>
-          <CardFooter className="bg-slate-50 border-t p-4 rounded-b-xl justify-center text-xs text-slate-500">
-            Paiement 100% sécurisé et chiffré porté par FedaPay BJ
+          <CardFooter className="justify-center">
+            <Link href={destination} className={buttonVariants({ variant: "ghost" })}>
+              {payRecord.requestId ? "Voir ma demande" : "Voir mon abonnement"}
+            </Link>
           </CardFooter>
         </Card>
       </main>

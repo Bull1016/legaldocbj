@@ -4,15 +4,14 @@ import { ArrowLeft, LayoutDashboard, FilePlus2, FileText, Download } from "lucid
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { DashboardShell } from "@/components/dashboard-shell"
+import { clientNav } from "@/components/client-nav"
 import { StatusBadge } from "@/components/status-badge"
 import { SubmitDraftButton } from "@/components/submit-draft-button"
+import { buttonVariants } from "@/components/ui/button"
+import { formatPrice } from "@/lib/status"
 import { getSessionUser } from "@/lib/session"
 import { getMyRequestDetail } from "@/lib/queries"
 
-const clientNav = [
-  { href: "/dashboard", label: "Tableau de bord", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
-  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: <FilePlus2 className="h-4 w-4 shrink-0" aria-hidden="true" /> },
-]
 
 export default async function RequestDetailPage({
   params,
@@ -31,6 +30,8 @@ export default async function RequestDetailPage({
   const { request: req, documentType, values, events, fields } = detail
   const fieldLabel = (fieldId: number, key: string) => fields.find((f) => f.id === fieldId)?.label ?? key
   const canSubmit = req.status === "draft" || req.status === "need_info"
+  const price = documentType?.price ?? 0
+  const awaitingPayment = req.status === "draft" && price > 0 && req.paymentStatus !== "paid"
 
   return (
     <DashboardShell user={user} nav={clientNav} title={documentType?.name ?? "Demande"}>
@@ -48,17 +49,49 @@ export default async function RequestDetailPage({
             Référence {req.reference} · Créée le {new Date(req.createdAt).toLocaleDateString("fr-FR")}
           </p>
         </div>
-        <StatusBadge status={req.status} />
+        <div className="flex items-center gap-2">
+          {price > 0 && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                req.paymentStatus === "paid"
+                  ? "bg-success/15 text-success"
+                  : req.paymentStatus === "pending"
+                    ? "bg-warning/15 text-warning"
+                    : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {req.paymentStatus === "paid"
+                ? "Payée"
+                : req.paymentStatus === "pending"
+                  ? "Paiement en cours"
+                  : `À payer : ${formatPrice(price)}`}
+            </span>
+          )}
+          <StatusBadge status={req.status} />
+        </div>
       </div>
 
       {canSubmit && (
         <Card className="mt-6 flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning/5 p-4">
           <p className="text-sm">
             {req.status === "need_info"
-              ? "Des informations complémentaires sont attendues. Vous pouvez re-soumettre votre demande."
-              : "Cette demande est un brouillon. Soumettez-la pour qu'elle soit traitée."}
+              ? "Des informations complémentaires sont attendues : modifiez votre demande puis soumettez-la à nouveau."
+              : awaitingPayment
+                ? "Cette demande sera transmise à nos agents dès réception du paiement."
+                : "Cette demande est un brouillon. Soumettez-la pour qu'elle soit traitée."}
           </p>
-          <SubmitDraftButton requestId={req.id} />
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href={`/dashboard/demandes/${req.id}/modifier`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Modifier
+            </Link>
+            <SubmitDraftButton
+              requestId={req.id}
+              label={awaitingPayment ? `Payer ${formatPrice(price)}` : "Soumettre la demande"}
+            />
+          </div>
         </Card>
       )}
 

@@ -51,7 +51,18 @@ export default async function AdminRequestDetailPage({
               Référence : {req.reference} · Créée le {new Date(req.createdAt).toLocaleDateString("fr-FR")} à {new Date(req.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
             </p>
           </div>
-          <StatusBadge status={req.status} />
+          <div className="flex items-center gap-2">
+            {(documentType?.price ?? 0) > 0 && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  req.paymentStatus === "paid" ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
+                }`}
+              >
+                {req.paymentStatus === "paid" ? "Payée" : req.paymentStatus === "pending" ? "Paiement en cours" : "Non payée"}
+              </span>
+            )}
+            <StatusBadge status={req.status} />
+          </div>
         </div>
       </div>
 
