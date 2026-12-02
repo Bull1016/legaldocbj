@@ -1,10 +1,11 @@
+import { getStaffPageUser } from "@/lib/authz"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft, FileText, Download, User, Mail, Calendar, HelpCircle } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/status-badge"
-import { adminGetRequestDetail, adminGetDocumentFields } from "@/app/actions/admin"
+import { adminGetRequestDetail, staffGetDocumentFields } from "@/lib/admin-queries"
 import { RequestAdminControls } from "@/components/request-admin-controls"
 
 export const dynamic = "force-dynamic"
@@ -14,6 +15,7 @@ export default async function AdminRequestDetailPage({
 }: {
   params: Promise<{ id: string }>
 }) {
+  await getStaffPageUser()
   const { id } = await params
   const requestId = Number(id)
   if (Number.isNaN(requestId)) notFound()
@@ -22,7 +24,7 @@ export default async function AdminRequestDetailPage({
   if (!detail) notFound()
 
   const { request: req, documentType, client, values, events, assignees } = detail
-  const fields = await adminGetDocumentFields(req.documentTypeId)
+  const fields = await staffGetDocumentFields(req.documentTypeId)
 
   const getFieldLabel = (fieldId: number, key: string) =>
     fields.find((f) => f.id === fieldId)?.label ?? key

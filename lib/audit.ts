@@ -1,7 +1,18 @@
+import { headers } from "next/headers"
 import { db } from "@/lib/db"
 import { auditLog } from "@/lib/db/schema"
 
 type DatabaseClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/** Adresse IP du client (en-tête Vercel), ou null hors contexte de requête. */
+export async function getRequestIp(): Promise<string | null> {
+  try {
+    const h = await headers()
+    return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || null
+  } catch {
+    return null
+  }
+}
 
 export async function createAuditLog({
   actorId,
@@ -32,7 +43,7 @@ export async function createAuditLog({
       entityType,
       entityId: entityId != null ? String(entityId) : null,
       details: detailsStr ?? null,
-      ipAddress: ipAddress || null,
+      ipAddress: ipAddress || (await getRequestIp()),
     })
   } catch (error) {
     console.error("Failed to create audit log:", error)

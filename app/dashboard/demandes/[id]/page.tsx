@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import { ArrowLeft, LayoutDashboard, FilePlus2, FileText, Download } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -7,11 +7,11 @@ import { DashboardShell } from "@/components/dashboard-shell"
 import { StatusBadge } from "@/components/status-badge"
 import { SubmitDraftButton } from "@/components/submit-draft-button"
 import { getSessionUser } from "@/lib/session"
-import { getMyRequestDetail, getFieldsForForm } from "@/app/actions/requests"
+import { getMyRequestDetail } from "@/lib/queries"
 
 const clientNav = [
-  { href: "/dashboard", label: "Tableau de bord", icon: LayoutDashboard },
-  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: FilePlus2 },
+  { href: "/dashboard", label: "Tableau de bord", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: <FilePlus2 className="h-4 w-4 shrink-0" aria-hidden="true" /> },
 ]
 
 export default async function RequestDetailPage({
@@ -23,12 +23,12 @@ export default async function RequestDetailPage({
   const requestId = Number(id)
   if (Number.isNaN(requestId)) notFound()
 
-  const user = (await getSessionUser())!
+  const user = await getSessionUser()
+  if (!user) redirect("/sign-in?next=/dashboard")
   const detail = await getMyRequestDetail(requestId)
   if (!detail) notFound()
 
-  const { request: req, documentType, values, events } = detail
-  const fields = await getFieldsForForm(req.documentTypeId)
+  const { request: req, documentType, values, events, fields } = detail
   const fieldLabel = (fieldId: number, key: string) => fields.find((f) => f.id === fieldId)?.label ?? key
   const canSubmit = req.status === "draft" || req.status === "need_info"
 

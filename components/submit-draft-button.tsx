@@ -13,11 +13,15 @@ export function SubmitDraftButton({ requestId }: { requestId: number }) {
   async function onClick() {
     setLoading(true)
     try {
-      await submitRequest(requestId)
+      const result = await submitRequest(requestId)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
       toast.success("Demande soumise avec succès")
       router.refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Une erreur est survenue")
+    } catch {
+      toast.error("Une erreur est survenue")
     } finally {
       setLoading(false)
     }

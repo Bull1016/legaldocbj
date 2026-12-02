@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/session"
 import { createFedaPayTransaction, getFedaPayConfig } from "@/lib/fedapay"
 import { and, eq, sql } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
+import { z } from "zod"
 
 const PLAN_PRICES: Record<string, number> = {
   starter: 15000,
@@ -18,8 +19,9 @@ export async function createSubscriptionPaymentAction(planId: string) {
     return { success: false as const, code: "unauthorized" as const }
   }
 
-  const price = PLAN_PRICES[planId]
-  if (!price) {
+  const parsedPlan = z.enum(["starter", "pro"]).safeParse(planId)
+  const price = parsedPlan.success ? PLAN_PRICES[parsedPlan.data] : undefined
+  if (!parsedPlan.success || !price) {
     return {
       success: false as const,
       code: "invalid_plan" as const,

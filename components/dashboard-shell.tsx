@@ -7,12 +7,12 @@ import { UserMenu } from "@/components/user-menu"
 import { ROLE_LABELS } from "@/lib/roles"
 import { cn } from "@/lib/utils"
 import type { SessionUser } from "@/lib/session"
-import type { LucideIcon } from "lucide-react"
 
 export type NavItem = {
   href: string
   label: string
-  icon: LucideIcon
+  /** Icône déjà rendue : un composant (fonction) ne peut pas traverser la frontière serveur → client. */
+  icon: React.ReactNode
 }
 
 export function DashboardShell({
@@ -59,7 +59,7 @@ export function DashboardShell({
                 )}
                 aria-current={active ? "page" : undefined}
               >
-                <item.icon className="h-4 w-4" aria-hidden="true" />
+                {item.icon}
                 {item.label}
               </Link>
             )
@@ -99,7 +99,7 @@ export function DashboardShell({
                 )}
                 aria-current={active ? "page" : undefined}
               >
-                <item.icon className="h-4 w-4" aria-hidden="true" />
+                {item.icon}
                 {item.label}
               </Link>
             )

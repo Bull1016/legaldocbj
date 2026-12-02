@@ -262,66 +262,75 @@ export async function processPaymentSuccess({
   mode?: string
   amount?: number
 }) {
-  const [existingPayment] = await db.select().from(payment).where(eq(payment.reference, reference))
-  if (!existingPayment) {
-    throw new Error("Paiement non trouvé")
-  }
-
-  if (amount !== undefined && amount !== existingPayment.amount) {
-    throw new Error("Le montant du paiement ne correspond pas")
-  }
-
-  // Atomically update only if status is not 'approved'
-  const updatedRows = await db
-    .update(payment)
-    .set({
-      status: "approved",
-      transactionId: transactionId || existingPayment.transactionId,
-      mode: mode || "Mobile Money / Carte",
-      updatedAt: new Date(),
-    })
-    .where(and(eq(payment.reference, reference), ne(payment.status, "approved")))
-    .returning()
-
-  async function activateSubscription() {
-    if (existingPayment.subscriptionId) {
-      await db
-        .update(subscription)
-        .set({ status: "active", startDate: new Date() })
-        .where(eq(subscription.id, existingPayment.subscriptionId))
+  // Toutes les écritures dans une transaction ; l'e-mail part après le commit.
+  const outcome = await db.transaction(async (tx) => {
+    const [existingPayment] = await tx.select().from(payment).where(eq(payment.reference, reference)).for("update")
+    if (!existingPayment) {
+      throw new Error("Paiement non trouvé")
     }
-  }
 
-  if (updatedRows.length === 0) {
+    if (amount !== undefined && amount !== existingPayment.amount) {
+      throw new Error("Le montant du paiement ne correspond pas")
+    }
+
+    async function activateSubscription() {
+      if (existingPayment.subscriptionId) {
+        await tx
+          .update(subscription)
+          .set({ status: "active", startDate: new Date() })
+          .where(and(eq(subscription.id, existingPayment.subscriptionId), ne(subscription.status, "active")))
+      }
+    }
+
+    if (existingPayment.status === "approved") {
+      await activateSubscription()
+      return { alreadyApproved: true as const, payment: existingPayment }
+    }
+
+    await tx
+      .update(payment)
+      .set({
+        status: "approved",
+        transactionId: transactionId || existingPayment.transactionId,
+        mode: mode || "Mobile Money / Carte",
+        updatedAt: new Date(),
+      })
+      .where(eq(payment.id, existingPayment.id))
+
+    if (existingPayment.requestId) {
+      await tx
+        .update(request)
+        .set({ paymentStatus: "paid", updatedAt: new Date() })
+        .where(eq(request.id, existingPayment.requestId))
+    }
+
     await activateSubscription()
+
+    await createAuditLog(
+      {
+        actorId: existingPayment.userId,
+        actorRole: "client",
+        action: "PAYMENT_APPROVED",
+        entityType: "payment",
+        entityId: existingPayment.id,
+        details: { reference, amount: existingPayment.amount, previousStatus: existingPayment.status },
+      },
+      tx
+    )
+
+    return { alreadyApproved: false as const, payment: existingPayment }
+  })
+
+  if (outcome.alreadyApproved) {
     return { success: true, message: "Paiement déjà validé" }
   }
 
-  if (existingPayment.requestId) {
-    await db.update(request).set({
-      paymentStatus: "paid",
-      updatedAt: new Date(),
-    }).where(eq(request.id, existingPayment.requestId))
-  }
-
-  await activateSubscription()
-
-  await createAuditLog({
-    actorId: existingPayment.userId,
-    actorRole: "client",
-    action: "PAYMENT_APPROVED",
-    entityType: "payment",
-    entityId: existingPayment.id,
-    details: { reference, amount: existingPayment.amount },
-  })
-
-  // Load actual user email
-  const [userRecord] = await db.select().from(user).where(eq(user.id, existingPayment.userId))
-  if (userRecord && userRecord.email) {
+  const [userRecord] = await db.select({ email: user.email }).from(user).where(eq(user.id, outcome.payment.userId))
+  if (userRecord?.email) {
     await sendEmail({
       to: userRecord.email,
       subject: `Confirmation de votre paiement - Ref: ${reference}`,
-      html: `<p>Votre paiement de <strong>${existingPayment.amount.toLocaleString()} XOF</strong> a bien été reçu et validé par LegalDoc BJ.</p><p>Merci de votre confiance !</p>`,
+      html: `<p>Votre paiement de <strong>${outcome.payment.amount.toLocaleString("fr-FR")} XOF</strong> a bien été reçu et validé par LegalDoc BJ.</p><p>Merci de votre confiance !</p>`,
     })
   }
 

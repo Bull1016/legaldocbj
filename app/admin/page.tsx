@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react"
 import Link from "next/link"
 import {
   FolderOpen,
@@ -11,20 +12,16 @@ import {
 } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { adminGetStats, adminGetRequests } from "@/app/actions/admin"
+import { adminGetStats, adminGetRequests } from "@/lib/admin-queries"
+import { getStaffPageUser } from "@/lib/authz"
 import { StatusBadge } from "@/components/status-badge"
-import { getSessionUser } from "@/lib/session"
 import { isAdmin } from "@/lib/roles"
 
 export const dynamic = "force-dynamic"
 
 export default async function AdminDashboardPage() {
-  const user = (await getSessionUser())!
-  const stats = await adminGetStats()
-  const allRequests = await adminGetRequests()
-
-  // Get recent 5 requests
-  const recentRequests = allRequests.slice(0, 5)
+  const user = await getStaffPageUser()
+  const [stats, recentRequests] = await Promise.all([adminGetStats(), adminGetRequests({ limit: 5 })])
   const isUserAdmin = isAdmin(user.role)
 
   return (
@@ -160,7 +157,7 @@ function StatCard({
   title: string
   value: number
   description: string
-  icon: any
+  icon: LucideIcon
   color: string
 }) {
   return (

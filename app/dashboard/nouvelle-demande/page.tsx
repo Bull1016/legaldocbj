@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, LayoutDashboard, FilePlus2 } from "lucide-react"
 import { Card } from "@/components/ui/card"
@@ -9,8 +10,8 @@ import { getActiveDocumentTypes, getDocumentTypeBySlug, getFieldsForDocumentType
 import { formatPrice } from "@/lib/status"
 
 const clientNav = [
-  { href: "/dashboard", label: "Tableau de bord", icon: LayoutDashboard },
-  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: FilePlus2 },
+  { href: "/dashboard", label: "Tableau de bord", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: <FilePlus2 className="h-4 w-4 shrink-0" aria-hidden="true" /> },
 ]
 
 export default async function NewRequestPage({
@@ -18,7 +19,8 @@ export default async function NewRequestPage({
 }: {
   searchParams: Promise<{ service?: string; forme?: string }>
 }) {
-  const user = (await getSessionUser())!
+  const user = await getSessionUser()
+  if (!user) redirect("/sign-in?next=/dashboard/nouvelle-demande")
   const { service, forme } = await searchParams
   const slug = service ?? (forme ? "creation-entreprise" : undefined)
 

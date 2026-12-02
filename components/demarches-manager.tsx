@@ -111,7 +111,7 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
     setLoading(true)
     try {
       if (editingId) {
-        await adminUpdateDocumentType(editingId, {
+        const result = await adminUpdateDocumentType(editingId, {
           name,
           slug,
           description,
@@ -119,9 +119,13 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
           price: priceValue,
           active,
         })
+        if (!result.ok) {
+          toast.error(result.error)
+          return
+        }
         toast.success("Démarche mise à jour !")
       } else {
-        await adminCreateDocumentType({
+        const result = await adminCreateDocumentType({
           name,
           slug,
           description,
@@ -129,6 +133,10 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
           price: priceValue,
           active,
         })
+        if (!result.ok) {
+          toast.error(result.error)
+          return
+        }
         toast.success("Démarche créée avec succès !")
       }
       closeForm()
@@ -321,15 +329,14 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
                         <Edit2 className="h-3.5 w-3.5" /> Modifier
                       </Button>
                       <Button
-                        render={
-                          <Link href={`/admin/demarches/${item.id}/champs`}>
-                            <Sliders className="h-3.5 w-3.5" /> Configurer les champs
-                          </Link>
-                        }
+                        nativeButton={false}
+                        render={<Link href={`/admin/demarches/${item.id}/champs`} />}
                         size="sm"
                         variant="outline"
                         className="gap-1.5 h-8 text-xs"
-                      />
+                      >
+                        <Sliders className="h-3.5 w-3.5" aria-hidden="true" /> Configurer les champs
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>

@@ -260,7 +260,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 ### S3 🟠 HTML non échappé dans les articles
 `app/ressources/[slug]/page.tsx:119` : `dangerouslySetInnerHTML={{ __html: content }}` avec du contenu venant de la base. Il n'y a pas encore d'interface d'édition d'articles, mais le jour où il y en aura une (ou en cas d'injection SQL ailleurs), c'est une XSS sur une page publique. Rendre le contenu en Markdown via une bibliothèque qui assainit (`react-markdown` sans `rehype-raw`, ou `sanitize-html`/DOMPurify côté serveur).
 
-### S4 🟠 Entrées des server actions non validées — 🟡 partiel (`createRequest` corrigé en Phase 0, reste Phase 1)
+### S4 🟠 Entrées des server actions non validées — ✅ corrigé (Phases 0 et 1)
 Les types TypeScript ne protègent rien à l'exécution ; une server action est un endpoint POST public que n'importe qui peut appeler avec n'importe quelle charge.
 - `adminUpdateUserRole` (`app/actions/admin.ts:216-236`) accepte **n'importe quelle chaîne** comme rôle. Un admin (ou un compte admin compromis) peut écrire un rôle inconnu qui casse silencieusement les permissions. Valider contre `ROLES`.
 - `adminUpdateRequestStatus` (`admin.ts:143-170`) accepte n'importe quel statut, y compris `draft`, et aucune machine à états n'est vérifiée.
@@ -275,7 +275,7 @@ Les types TypeScript ne protègent rien à l'exécution ; une server action est 
 ### S5 🟡 Paiement simulé utilisable dès que l'environnement est « sandbox » — ✅ corrigé (Phase 0)
 `app/dashboard/paiement/[reference]/page.tsx:25-27` : en `FEDAPAY_ENVIRONMENT=sandbox`, **n'importe quel utilisateur** peut valider son propre paiement avec `?simulated=true`, même quand une vraie clé sandbox est configurée. C'est voulu en développement, mais une mauvaise variable d'environnement en production rend tous les abonnements gratuits. Conditionner aussi à `NODE_ENV !== "production"` (ou à un drapeau explicite `ALLOW_SIMULATED_PAYMENTS=true`) et à l'absence de `secretKey`.
 
-### S6 🟡 Authentification incomplète
+### S6 🟡 Authentification incomplète — ✅ corrigé (Phase 1)
 `lib/auth.ts` :
 - Pas de vérification d'e-mail (`requireEmailVerification`), pas de réinitialisation de mot de passe.
 - Politique de mot de passe minimale (8 caractères, contrôle seulement côté client).
@@ -284,10 +284,10 @@ Les types TypeScript ne protègent rien à l'exécution ; une server action est 
 - En développement, les cookies sont forcés en `SameSite=None; Secure` pour l'iframe v0 (`lib/auth.ts:31-42`) : inutile hors v0, à supprimer.
 - 2FA activable seulement en théorie (pas d'écran). Pour un back-office qui manipule des pièces d'identité, **rendre la 2FA obligatoire pour les rôles agent/admin**.
 
-### S7 🟡 Journal d'audit incomplet
+### S7 🟡 Journal d'audit incomplet — ✅ corrigé (Phase 1)
 `lib/audit.ts` existe mais n'est appelé que pour les paiements, l'accès aux documents et le cron. **Les actions sensibles ne sont pas journalisées** : changement de rôle, changement de statut, assignation, création/modification de démarches et de champs. L'adresse IP n'est relevée qu'à un seul endroit. Il n'y a pas non plus d'écran de consultation du journal.
 
-### S8 🟡 Absence d'en-têtes de sécurité
+### S8 🟡 Absence d'en-têtes de sécurité — ✅ corrigé (Phase 1, CSP sans nonce)
 Aucun `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy`, `Permissions-Policy`. Les ajouter via `headers()` dans `next.config.mjs` (ou `proxy.ts`).
 
 ### S9 🔵 Divers
@@ -313,24 +313,24 @@ Fichiers : `app/page.tsx:36,39`, `app/admin/page.tsx:79,106,123,132,139`, `app/a
 `lib/fedapay.ts:49-75` : si un paiement `pending` existe **sans `transactionId`** (création interrompue : erreur 5xx de FedaPay ligne 151, exception réseau ligne 186-191, réponse invalide ligne 159), chaque nouvel essai renvoie « La transaction FedaPay est en cours d'initialisation » **indéfiniment**. L'utilisateur ne peut plus jamais souscrire.
 **Correctif** : expirer les paiements `pending` sans `transactionId` au-delà de quelques minutes (les passer en `canceled`, éventuellement après une recherche FedaPay par `merchant_reference`), et ajouter un délai d'expiration (`AbortSignal.timeout`) aux `fetch` FedaPay, qui n'en ont pas.
 
-### B4 🟠 Options des listes déroulantes incohérentes
+### B4 🟠 Options des listes déroulantes incohérentes — ✅ corrigé (Phase 1)
 - Le seed enregistre `options` en **JSON** (`lib/db/seed.ts:54` → `["Établissement","SUARL",…]`).
 - L'éditeur admin et le formulaire client lisent une **liste séparée par des virgules** (`components/request-form.tsx:134`).
 → La démarche « Création d'entreprise » du seed affiche des options du type `["Établissement"`. Choisir un format (JSON conseillé, colonne `jsonb`) et migrer.
 
-### B5 🟠 Remplacement des champs non transactionnel et destructeur
+### B5 🟠 Remplacement des champs non transactionnel et destructeur — ✅ corrigé (Phase 1)
 `adminSaveDocumentFields` (`app/actions/admin.ts:376-393`) supprime tous les champs puis réinsère : 
 - sans transaction (une erreur au milieu laisse la démarche sans champs) ;
 - les nouveaux champs ont de **nouveaux identifiants**, donc les `request_value.fieldId` des demandes existantes pointent dans le vide : les libellés disparaissent de l'historique (repli sur `fieldKey`).
 **Correctif** : mise à jour différentielle (update/insert/delete par id) dans `db.transaction`, ou suppression logique.
 
-### B6 🟠 Aucune opération multi-écritures n'est transactionnelle
+### B6 🟠 Aucune opération multi-écritures n'est transactionnelle — ✅ corrigé (Phase 1)
 `createRequest` (3 insertions), `submitRequest`, `adminUpdateRequestStatus`, `adminAssignRequest`, `processPaymentSuccess` (paiement + demande + abonnement + audit) : en cas d'erreur intermédiaire, la base reste incohérente. Envelopper dans `db.transaction`.
 
-### B7 🟠 `/mon-entreprise` plante pour un visiteur non connecté
+### B7 🟠 `/mon-entreprise` plante pour un visiteur non connecté — ✅ corrigé (Phase 1)
 Le lien « Mon espace entreprise » est affiché à tout le monde dans l'en-tête (`components/site-header.tsx:50-55`), mais la page appelle `requireUser()` (`app/mon-entreprise/page.tsx:14`) qui **lève une exception** → erreur 500 au lieu d'une redirection vers `/sign-in`. Même problème potentiel pour tout appel à `requireUser` hors d'un layout protégé. Utiliser `getSessionUser()` + `redirect()` (ou `unauthorized()` de Next 16) dans les pages.
 
-### B8 🟡 L'en-tête public ignore la session
+### B8 🟡 L'en-tête public ignore la session — ✅ corrigé (Phase 1)
 `SiteHeader` affiche toujours « Connexion », même connecté ; aucun accès au menu utilisateur depuis les pages publiques.
 
 ### B9 🟡 Le cycle « Infos requises » est inutilisable
@@ -339,7 +339,7 @@ Quand un agent passe une demande en `need_info`, le client ne peut **que re-soum
 ### B10 🟡 Aucune notification au client
 Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (`lib/email.ts` n'est utilisé que pour la confirmation de paiement).
 
-### B11 🟡 Redirection vers une URL externe avec `router.push`
+### B11 🟡 Redirection vers une URL externe avec `router.push` — ✅ corrigé (Phase 1)
 `app/abonnements/page.tsx:88` : `router.push(res.paymentUrl)` avec une URL FedaPay absolue. Utiliser `window.location.assign()` pour une navigation externe fiable.
 
 ### B12 🔵 Divers
@@ -362,11 +362,11 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 | **Mon entreprise** | Liste les sociétés ; la seule société créée est générée automatiquement à la souscription (« Entreprise de {nom} », SARL) | Création/édition d'une société, RCCM/IFU, lien avec les demandes (`request.companyId` jamais renseigné) |
 | **Obligations** | Table `obligation` inutilisée | Tout |
 | **Ressources** | Lecture DB + articles de repli codés en dur | Back-office d'édition, rendu Markdown sûr |
-| **2FA** | Vérification à la connexion | Écran d'activation/désactivation, codes de secours |
-| **Mot de passe oublié / vérification d'e-mail** | Absents | Configuration Better Auth + e-mails |
+| **2FA** | ✅ Écran `/compte/securite`, codes de secours, obligatoire pour le personnel (Phase 1) | — |
+| **Mot de passe oublié / vérification d'e-mail** | ✅ (Phase 1) | Gabarits d'e-mails soignés |
 | **Premier administrateur** | ✅ `pnpm admin:create` (Phase 0) | — |
 | **Seed** | ✅ `pnpm db:seed` fonctionne (Phase 0) | — |
-| **Journal d'audit** | Écrit partiellement | Écran de consultation, couverture des actions admin |
+| **Journal d'audit** | ✅ Actions admin couvertes, écran `/admin/journal` (Phase 1) | — |
 
 ---
 
@@ -431,14 +431,14 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 
 | Élément | État | Recommandation |
 |---|---|---|
-| Lint | Script présent, ESLint absent | `pnpm add -D eslint eslint-config-next` + `eslint.config.mjs` (ou Biome) |
-| Formatage | Aucun, styles mixtes (`'` et `"`, avec/sans `;`) | Prettier ou Biome + `lint-staged`/`husky` |
+| Lint | ✅ ESLint 9 + `eslint-config-next` (Phase 1) | Traiter les 12 avertissements |
+| Formatage | Prettier configuré, pas encore appliqué | `pnpm format` dans un commit dédié, puis `lint-staged` |
 | Typecheck | ✅ Vérifié au build + `pnpm typecheck` (Phase 0) | Intégrer à la CI |
 | Tests unitaires | Aucun | Vitest : `lib/roles.ts`, `lib/status.ts`, `lib/fedapay.ts` (montants, idempotence), validation webhook |
 | Tests d'intégration | Aucun | Vitest + base Postgres éphémère (Testcontainers, ou branche Neon) pour les server actions |
 | Tests E2E | Aucun | Playwright : inscription → demande → traitement agent → téléchargement ; souscription en sandbox |
-| CI | Aucune (`.github/` absent) | GitHub Actions : install, lint, typecheck, tests, build, `pnpm audit --prod --audit-level=high` |
-| Dépendances | Pas de veille | Dependabot ou Renovate |
+| CI | ✅ GitHub Actions (Phase 1) : lint, typecheck, migrations, build, audit | Ajouter les tests |
+| Dépendances | ✅ Dependabot (Phase 1) | — |
 | Observabilité | `console.log` | Sentry (ou équivalent) + logs structurés ; alerte si le cron ou le webhook échoue |
 | Environnements | `.env` unique | Variables Vercel par environnement (dev / preview / prod), base distincte par environnement |
 
@@ -475,15 +475,22 @@ La plateforme traite des données sensibles (pièces d'identité, casier judicia
 
 Reste à vérifier manuellement : un téléversement réel (> 1 Mo) et un paiement sandbox de bout en bout sur une base de développement ; le webhook avec une vraie signature FedaPay.
 
-### Phase 1 — Fiabilité et sécurité (1 à 2 semaines)
-8. Zod sur toutes les server actions ; validation des rôles, statuts et transitions (S4).
-9. Transactions sur toutes les écritures multiples (B5, B6).
-10. Format des options de listes (B4) ; mise à jour différentielle des champs (B5).
-11. Better Auth : vérification e-mail, mot de passe oublié, limitation de débit en base, écran 2FA obligatoire pour le personnel (S6).
-12. Journal d'audit sur toutes les actions admin + écran de consultation (S7).
-13. En-têtes de sécurité (S8), `error.tsx` / `not-found.tsx` / `global-error.tsx`, correction `/mon-entreprise` et en-tête connecté (B7, B8).
-14. Outillage : ESLint, Prettier/Biome, script `typecheck`, GitHub Actions, Renovate/Dependabot (§14).
-15. Clés étrangères, index, contraintes `CHECK`, défaut `pending` pour `subscription.status` ; adopter `drizzle-kit migrate` (§4, §13).
+### Phase 1 — Fiabilité et sécurité ✅ réalisée le 02/12/2026
+8. ✅ Toutes les server actions valident leurs entrées avec Zod et renvoient `{ ok: true, data } | { ok: false, error }` (`lib/actions.ts` › `runAction`, messages affichables même en production). Rôles validés contre `ROLES`, statuts contre `REQUEST_STATUSES`, transitions contre `STAFF_STATUS_TRANSITIONS` (`lib/status.ts`) avec mise à jour conditionnelle anti-concurrence ; l'assigné doit être agent ou admin ; démarches : slug, longueurs et prix bornés ; conseil juridique : catégorie fermée, longueurs, 5 demandes / 24 h. Les lectures et les contrôles d'accès sortent des fichiers `"use server"` : `lib/admin-queries.ts`, `lib/queries.ts`, `lib/authz.ts` (S4, §3, §10.2, §10.4, §10.10).
+9. ✅ Transactions sur `createRequest`, `submitRequest` (revalide les champs obligatoires), statut, assignation, rôles, démarches, champs et `processPaymentSuccess` (verrou `FOR UPDATE`, e-mail après commit) (B5, B6).
+10. ✅ `document_field.options` en `jsonb` (`string[]`), conversion des deux formats historiques dans la migration ; enregistrement **différentiel** des champs : identifiants conservés, champs retirés supprimés s'ils n'ont jamais servi et **archivés** sinon (colonne `archived`, index unique partiel sur la clé) (B4, B5).
+11. ✅ Better Auth : vérification d'e-mail obligatoire (lien renvoyé à la connexion pour les comptes existants non vérifiés), mot de passe oublié (`/mot-de-passe-oublie`, `/reinitialiser-mot-de-passe`, sessions révoquées), 10 caractères minimum, limitation de débit **en base** (table `rateLimit`, règles serrées sur connexion, inscription, réinitialisation, 2FA), `role` déclaré `input: false`, restes v0 supprimés. Écran `/compte/securite` (QR code, codes de secours) ; **2FA obligatoire pour agents et admins**, imposée par le layout `/admin` et par `requireStaff()` (dérogation possible seulement en dev avec `STAFF_2FA_OPTIONAL=true`) (S6).
+12. ✅ Journal d'audit sur statut, assignation, rôle, création/modification de démarche et de champs ; IP relevée automatiquement ; écran `/admin/journal` (admin, filtres, pagination) (S7).
+13. ✅ En-têtes de sécurité dans `next.config.mjs` (CSP, HSTS, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP) ; `error.tsx`, `not-found.tsx`, `global-error.tsx` ; `/mon-entreprise` redirige au lieu de planter ; l'en-tête public affiche le menu utilisateur une fois connecté ; `window.location.assign` pour FedaPay (S8, B7, B8, B11, §10.5, §10.6).
+14. ✅ ESLint (`eslint-config-next`, règle interdisant `asChild`) : 0 erreur, 12 avertissements ; Prettier configuré **mais pas appliqué** (reformatage global à faire dans un commit dédié) ; GitHub Actions (lint, typecheck, migrations à jour, build, `pnpm audit --prod --audit-level=high`) ; Dependabot (§14).
+15. ✅ Migration `drizzle/0002_phase1-integrity.sql` : clés étrangères, index, `CHECK` (rôle, statuts, types de champ, montants ≥ 0), `subscription.status` par défaut `pending`, script `pnpm db:migrate`. FK et `CHECK` créées en `NOT VALID` : à valider avec `docs/sql/validate-phase1-constraints.sql` après correction des anomalies éventuelles (§4, §13).
+
+En plus : `getSessionUser` mémoïsée avec `React.cache`, `adminGetStats` en une requête `GROUP BY`, plus de N+1 sur les démarches, assignables filtrés en SQL, pagination des demandes, utilisateurs et journal (§11). Corrigé au passage un **bug bloquant préexistant** : `/dashboard` et `/admin` renvoyaient une erreur 500 car les pages serveur passaient des composants d'icônes (fonctions) à des composants client (`DashboardShell`, `AdminNav`).
+
+**Vérifié** sur un PostgreSQL local jetable : migrations 0000 → 0002 sur base vierge et sur des données « historiques » (options JSON et CSV, doublons, rôles et statuts invalides), seed, `admin:create`, puis dans le navigateur : inscription → e-mail de vérification → connexion refusée tant que non vérifié → lien → tableau de bord → création de demande ; admin → 2FA imposée → activation TOTP → back-office → transitions de statut → journal → éditeur de champs.
+**Non vérifié** : envoi réel par Resend, téléversement Vercel Blob, paiement FedaPay, rendu en production derrière Vercel (CSP).
+
+**Avant de déployer** : appliquer la migration (`pnpm db:migrate`) **avant** le nouveau code ; `RESEND_API_KEY` et `EMAIL_FROM` sont désormais **indispensables** en production (sans eux, personne ne peut confirmer son e-mail ni réinitialiser son mot de passe) ; chaque agent/admin devra activer la 2FA à sa prochaine connexion.
 
 ### Phase 2 — Compléter le produit (selon priorités métier)
 16. **Paiement des démarches** (le plus gros manque fonctionnel).
@@ -521,9 +528,9 @@ Renseigner au minimum `DATABASE_URL`, `BETTER_AUTH_SECRET` (`openssl rand -base6
 
 ### Base de données
 ```bash
-pnpm drizzle-kit migrate
+pnpm db:migrate
 ```
-> À privilégier sur `pnpm db:push` (voir §13).
+> À privilégier sur `pnpm db:push` (voir §13). Après la migration 0002, lancer `docs/sql/validate-phase1-constraints.sql`.
 
 Données de démonstration (démarches, articles, modèles) :
 ```bash
@@ -543,6 +550,9 @@ pnpm dev
 - Espace client : `/dashboard` · Back-office : `/admin` (rôle agent/admin) · Paiement simulé : souscrire un plan sur `/abonnements` avec `FEDAPAY_ENVIRONMENT=sandbox`, sans `FEDAPAY_SECRET_KEY`, en `pnpm dev` uniquement.
 
 ### Vérifier avant chaque PR
+```bash
+pnpm lint
+```
 ```bash
 pnpm typecheck
 ```

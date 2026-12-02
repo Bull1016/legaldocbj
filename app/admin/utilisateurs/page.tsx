@@ -7,19 +7,26 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table"
-import { adminGetUsers, requireAdmin } from "@/app/actions/admin"
-import { getSessionUser } from "@/lib/session"
+import { getAdminPageUser } from "@/lib/authz"
+import { PAGE_SIZE, adminCountUsers, adminGetUsers } from "@/lib/admin-queries"
+import { Pagination, parsePage } from "@/components/pagination"
 import { UserRoleSelect } from "@/components/user-role-select"
 import { Users, ShieldAlert } from "lucide-react"
 
 export const dynamic = "force-dynamic"
 
-export default async function AdminUsersPage() {
-  // Direct block if not an administrator
-  const currentUser = (await getSessionUser())!
-  await requireAdmin()
+export default async function AdminUsersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>
+}) {
+  const currentUser = await getAdminPageUser("/admin/utilisateurs")
+  const page = parsePage((await searchParams).page)
 
-  const users = await adminGetUsers()
+  const [users, total] = await Promise.all([
+    adminGetUsers({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    adminCountUsers(),
+  ])
 
   return (
     <div className="space-y-6">
@@ -44,6 +51,7 @@ export default async function AdminUsersPage() {
                 <TableHead className="font-semibold text-slate-700">Adresse e-mail</TableHead>
                 <TableHead className="font-semibold text-slate-700">Inscrit le</TableHead>
                 <TableHead className="font-semibold text-slate-700">Rôle actuel</TableHead>
+                <TableHead className="font-semibold text-slate-700">2FA</TableHead>
                 <TableHead className="pr-6 text-right font-semibold text-slate-700">Modifier le rôle</TableHead>
               </TableRow>
             </TableHeader>
@@ -64,6 +72,13 @@ export default async function AdminUsersPage() {
                       {u.role}
                     </span>
                   </TableCell>
+                  <TableCell className="text-xs">
+                    {u.twoFactorEnabled ? (
+                      <span className="text-success font-semibold">Activée</span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
                   <TableCell className="pr-6 text-right">
                     <div className="flex justify-end">
                       <UserRoleSelect
@@ -79,6 +94,7 @@ export default async function AdminUsersPage() {
           </Table>
         )}
       </Card>
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} basePath="/admin/utilisateurs" />
     </div>
   )
 }

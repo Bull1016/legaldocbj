@@ -10,13 +10,24 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table"
-import { adminGetRequests } from "@/app/actions/admin"
+import { PAGE_SIZE, adminCountRequests, adminGetRequests } from "@/lib/admin-queries"
+import { Pagination, parsePage } from "@/components/pagination"
+import { getStaffPageUser } from "@/lib/authz"
 import { StatusBadge } from "@/components/status-badge"
 
 export const dynamic = "force-dynamic"
 
-export default async function AdminRequestsPage() {
-  const requests = await adminGetRequests()
+export default async function AdminRequestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string }>
+}) {
+  await getStaffPageUser("/admin/demandes")
+  const page = parsePage((await searchParams).page)
+  const [requests, total] = await Promise.all([
+    adminGetRequests({ limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }),
+    adminCountRequests(),
+  ])
 
   return (
     <div className="space-y-6">
@@ -84,6 +95,7 @@ export default async function AdminRequestsPage() {
           </Table>
         )}
       </Card>
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} basePath="/admin/demandes" />
     </div>
   )
 }

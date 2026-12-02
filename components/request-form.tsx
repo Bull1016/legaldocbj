@@ -24,7 +24,7 @@ export type FormField = {
   fieldKey: string
   fieldType: string
   required: boolean
-  options: string | null
+  options: string[] | null
   helpText: string | null
 }
 
@@ -77,7 +77,7 @@ export function RequestForm({
     update(field.id, { uploading: true })
     try {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100)
-      const blob = await upload(`requests/${userId}/${Date.now()}-${safeName}`, file, {
+      const blob = await upload(`requests/${userId}/${crypto.randomUUID()}-${safeName}`, file, {
         access: "private",
         handleUploadUrl: "/api/uploads",
         contentType: file.type,
@@ -100,7 +100,13 @@ export function RequestForm({
         fileUrl: state[f.id]?.fileUrl || null,
         fileName: state[f.id]?.fileName || null,
       }))
-      const { id } = await createRequest({ documentTypeId, values, submit })
+      const result = await createRequest({ documentTypeId, values, submit })
+      if (!result.ok) {
+        toast.error(result.error)
+        setSubmitting(false)
+        return
+      }
+      const { id } = result.data
       toast.success(submit ? "Demande soumise" : "Brouillon enregistré")
       router.push(`/dashboard/demandes/${id}`)
       router.refresh()
@@ -147,14 +153,11 @@ export function RequestForm({
                   <SelectValue placeholder="Sélectionnez…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(field.options ? field.options.split(",") : []).map((opt) => {
-                    const val = opt.trim()
-                    return (
-                      <SelectItem key={val} value={val}>
-                        {val}
-                      </SelectItem>
-                    )
-                  })}
+                  {(field.options ?? []).map((opt) => (
+                    <SelectItem key={opt} value={opt}>
+                      {opt}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             ) : field.fieldType === "file" ? (

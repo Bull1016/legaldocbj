@@ -15,33 +15,39 @@ pnpm install
 pnpm dev                     # http://localhost:3000
 pnpm build                   # vérifie aussi les types
 pnpm typecheck               # tsc --noEmit : à lancer avant chaque commit
+pnpm lint                    # ESLint (eslint-config-next)
 pnpm audit --prod            # vulnérabilités des dépendances
 pnpm db:generate             # génère une migration SQL depuis lib/db/schema.ts
-pnpm drizzle-kit migrate     # applique les migrations (préférer à db:push)
+pnpm db:migrate              # applique les migrations (jamais db:push sur une base partagée)
 pnpm db:seed                 # données de démonstration (lit .env)
 pnpm admin:create [email] [motDePasse] [nom]   # premier admin (sinon ADMIN_MAIL/ADMIN_PASS)
 ```
 
-- `pnpm lint` ne fonctionne pas : ESLint n'est pas encore installé.
-- Il n'y a pas encore de tests.
+- Il n'y a pas encore de tests. La CI (`.github/workflows/ci.yml`) lance lint, typecheck, contrôle des migrations, build et audit.
+- Prettier est configuré mais pas encore appliqué au code : ne pas lancer `pnpm format` dans un commit fonctionnel.
+- E-mails en local : sans `RESEND_API_KEY`, ils sont écrits dans la console du serveur avec leurs liens complets.
 
 ## Architecture
 
 ```
 app/
-  actions/        Server actions ("use server") : admin, requests, subscription, legal-advice
+  actions/        Server actions ("use server") uniquement : admin, requests, subscription, legal-advice
   api/            auth/[...all] (Better Auth), documents/[id] (téléchargement authentifié, attachment + CSP sandbox),
                   uploads (jeton de téléversement client Vercel Blob), webhooks/fedapay (signé),
                   cron/data-retention (CRON_SECRET, vercel.json)
-  admin/          Back-office (layout : agent ou admin)
+  admin/          Back-office (layout : agent ou admin avec 2FA) ; journal = journal d'audit
+  compte/securite Activation 2FA (obligatoire pour le personnel)
   dashboard/      Espace client (layout : client ; le personnel est redirigé vers /admin)
   …               Pages publiques (services/[slug], abonnements, ressources, simulateur, …)
 components/       Composants métier ; components/ui = shadcn Base UI
 lib/
   auth.ts         Config Better Auth (pool pg brut, pas l'adaptateur Drizzle)
-  session.ts      getSessionUser() / requireUser() — relit le rôle en base
+  session.ts      getSessionUser() (React.cache) / requireUser() — relit rôle et 2FA en base
+  authz.ts        requireStaff/requireAdmin (actions) ; getStaffPageUser/getAdminPageUser (pages, redirigent)
+  actions.ts      runAction() + ActionError : format { ok, data } | { ok: false, error }
+  admin-queries.ts / queries.ts   Lectures (server-only) du back-office / de l'espace client
   roles.ts        RBAC : admin | agent | client, hasPermission/isStaff/isAdmin
-  status.ts       Statuts de demande, types de champs, formatPrice
+  status.ts       Statuts, transitions autorisées (STAFF_STATUS_TRANSITIONS), types de champs, formatPrice
   fedapay.ts      Création de transaction (HTTP hors transaction SQL) + processPaymentSuccess (idempotent)
   fedapay-webhook.ts  Vérification HMAC de la signature webhook (remplace le SDK fedapay)
   uploads.ts      Liste blanche des types, propriété des blobs, vérification des magic bytes
@@ -56,7 +62,8 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 ## Règles à respecter
 
 ### Sécurité (non négociable)
-- **Chaque server action** commence par `requireUser()` / `requireStaff()` / `requireAdmin()` **et valide ses entrées à l'exécution** (Zod). Les types TypeScript ne protègent rien : une server action est un endpoint POST public.
+- **Chaque server action** est enveloppée dans `runAction()`, commence par `requireUser()` / `requireStaff()` / `requireAdmin()` (`lib/authz.ts`) **et valide ses entrées à l'exécution** (Zod). Les types TypeScript ne protègent rien : une server action est un endpoint POST public. Erreurs attendues : `throw new ActionError("message en français")`.
+- Les changements de statut passent par `canStaffTransition()` ; ne pas écrire un statut sans vérifier la transition.
 - Valider les valeurs fermées contre leurs listes : rôles (`ROLES`), statuts (`REQUEST_STATUSES`), types de champs (`FIELD_TYPES`).
 - Ne jamais faire confiance à un identifiant ou une URL envoyés par le client (`fieldId`, `fileUrl`, `userId`…) : vérifier l'appartenance côté serveur.
 - Ne rien exporter d'un fichier `"use server"` qui ne soit pas une action : chaque export devient appelable. Les helpers serveur vont dans `lib/` avec `import "server-only"`.
@@ -71,6 +78,8 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Changement de schéma : modifier `lib/db/schema.ts` → `pnpm db:generate` → relire le SQL → `drizzle-kit migrate` → commiter le SQL **et** le snapshot. Ne pas utiliser `db:push` sur une base partagée.
 - Les colonnes des tables Better Auth restent en camelCase (imposé par Better Auth).
 - Mettre `updatedAt: new Date()` à la main à chaque mise à jour (pas de `$onUpdate`).
+- Ne jamais supprimer un `document_field` utilisé par des demandes : l'archiver (`archived = true`). Les formulaires ne lisent que les champs non archivés.
+- Nouvelles FK/CHECK sur des tables existantes : `NOT VALID` dans la migration, puis validation séparée.
 - Montants : entiers en **XOF**, sans centimes, affichés avec `formatPrice`.
 - Préférer une requête agrégée ou un `JOIN` à des requêtes en boucle ; paralléliser les requêtes indépendantes avec `Promise.all`.
 
@@ -83,7 +92,9 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Images : `next/image`, fichiers légers (WebP/AVIF).
 
 ### UI
-- Composants Base UI : utiliser la prop **`render`**, **jamais `asChild`** (Radix). Exemple : `<Button render={<Link href="/x" />}>Texte</Button>`, ou `<Link className={buttonVariants()}>`.
+- Composants Base UI : utiliser la prop **`render`**, **jamais `asChild`** (Radix, bloqué par ESLint). Exemple : `<Button nativeButton={false} render={<Link href="/x" />}>Texte</Button>`, ou `<Link className={buttonVariants()}>`.
+- Ne jamais passer un composant (fonction, ex. icône lucide) d'un Server Component à un Client Component : passer l'élément rendu (`icon: <Users className="h-4 w-4" />`).
+- `Select` : passer `items` (valeur → libellé) pour que `SelectValue` affiche le libellé.
 - Couleurs : uniquement les jetons sémantiques de `app/globals.css` (`bg-card`, `text-muted-foreground`, `text-success`, `bg-warning/15`…). Pas de `slate-*` / `emerald-*` codés en dur (ça casse le mode sombre).
 - Utiliser les composants de `components/ui` (ex. `Select`) plutôt que des éléments natifs restylés.
 - Interface entièrement **en français** ; icônes `lucide-react` avec `aria-hidden="true"` quand elles sont décoratives.
@@ -93,18 +104,17 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Rôles : `client` (ses propres demandes), `agent` (toutes les demandes, traitement, accès back-office), `admin` (tout, y compris rôles et démarches).
 - Statuts d'une demande : `draft → submitted → in_review → need_info ↔ submitted → completed | rejected`.
 - Une démarche (`document_type`) a des champs dynamiques (`document_field`) ; les réponses sont dans `request_value`, l'historique dans `request_event`.
-- `document_field.options` : format incohérent entre le seed (JSON) et l'UI (virgules), à unifier.
+- `document_field.options` : `jsonb` (`string[]`), utilisé seulement pour le type `select`.
 - Paiement : seuls les abonnements créent une transaction FedaPay aujourd'hui ; le paiement des démarches reste à construire.
 - Le webhook FedaPay fait foi : il vérifie signature, montant et devise, puis appelle `processPaymentSuccess`.
 - Rétention (cron quotidien) : pièces des demandes clôturées supprimées après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans, sauf `legalHold`.
 
 ## Variables d'environnement
 
-Voir `.env.exemple`. Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (sert au callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`. Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `RESEND_API_KEY`, `EMAIL_FROM`. Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
+Voir `.env.exemple`. Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (sert au callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`. `RESEND_API_KEY` et `EMAIL_FROM` sont indispensables en production (vérification d'e-mail, mot de passe oublié). Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `STAFF_2FA_OPTIONAL=true` (dev uniquement). Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
 
 ## Pièges connus (à corriger, voir `docs/AUDIT.md` §16)
 
-- `/mon-entreprise` plante pour un visiteur non connecté.
 - `shadcn` est en devDependencies (CLI) mais `app/globals.css` importe `shadcn/tailwind.css` : ne pas le retirer.
 - Dépendance transitive `zod` de `@vercel/blob` forcée en `^4.6.6` via `overrides` dans `pnpm-workspace.yaml`.
 
@@ -112,4 +122,4 @@ Voir `.env.exemple`. Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BET
 
 - Travailler sur `dev`, PR vers `main`.
 - Messages de commit en anglais, format Conventional Commits (`feat:`, `fix:`, `chore:`, `refactor:`, `docs:`).
-- Avant de commiter : `pnpm typecheck` sans erreur, `pnpm build` OK.
+- Avant de commiter : `pnpm lint` et `pnpm typecheck` sans erreur, `pnpm build` OK.

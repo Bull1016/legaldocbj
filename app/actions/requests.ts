@@ -3,11 +3,13 @@
 import { db } from "@/lib/db"
 import { request, requestValue, requestEvent, documentField, documentType } from "@/lib/db/schema"
 import { requireUser } from "@/lib/session"
-import { and, asc, desc, eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { randomBytes } from "node:crypto"
 import { z } from "zod"
 import { getOwnedBlobPathname, verifyUploadedBlob } from "@/lib/uploads"
+import { ActionError, runAction } from "@/lib/actions"
+import type { ActionResult } from "@/lib/action-result"
 
 function generateReference() {
   const y = new Date().getFullYear()
@@ -29,11 +31,10 @@ const createRequestSchema = z.object({
 })
 
 // Create a request for a document type and store submitted field values.
-export async function createRequest(rawInput: unknown): Promise<{ id: number; reference: string }> {
+export async function createRequest(rawInput: unknown): Promise<ActionResult<{ id: number; reference: string }>> {
+  return runAction(async () => {
   const user = await requireUser()
-  const parsed = createRequestSchema.safeParse(rawInput)
-  if (!parsed.success) throw new Error("Données de la demande invalides")
-  const input = parsed.data
+  const input = createRequestSchema.parse(rawInput)
 
   // Validate the document type exists and is active.
   const [docType] = await db
@@ -41,12 +42,12 @@ export async function createRequest(rawInput: unknown): Promise<{ id: number; re
     .from(documentType)
     .where(and(eq(documentType.id, input.documentTypeId), eq(documentType.active, true)))
     .limit(1)
-  if (!docType) throw new Error("Démarche introuvable")
+  if (!docType) throw new ActionError("Démarche introuvable")
 
   const fields = await db
     .select()
     .from(documentField)
-    .where(eq(documentField.documentTypeId, input.documentTypeId))
+    .where(and(eq(documentField.documentTypeId, input.documentTypeId), eq(documentField.archived, false)))
   const fieldsById = new Map(fields.map((f) => [f.id, f]))
 
   // Only keep values for fields that really belong to this document type;
@@ -55,15 +56,15 @@ export async function createRequest(rawInput: unknown): Promise<{ id: number; re
   const rows: { fieldId: number; fieldKey: string; value: string | null; fileUrl: string | null; fileName: string | null }[] = []
   for (const v of input.values) {
     const field = fieldsById.get(v.fieldId)
-    if (!field) throw new Error("Champ inconnu pour cette démarche")
-    if (seen.has(field.id)) throw new Error("Champ en double")
+    if (!field) throw new ActionError("Champ inconnu pour cette démarche")
+    if (seen.has(field.id)) throw new ActionError("Champ en double")
     seen.add(field.id)
 
     if (field.fieldType === "file") {
       if (!v.fileUrl) continue
-      if (!getOwnedBlobPathname(v.fileUrl, user.id)) throw new Error("Pièce jointe non autorisée")
+      if (!getOwnedBlobPathname(v.fileUrl, user.id)) throw new ActionError("Pièce jointe non autorisée")
       const check = await verifyUploadedBlob(v.fileUrl)
-      if (!check.ok) throw new Error(`${field.label} : ${check.error}`)
+      if (!check.ok) throw new ActionError(`${field.label} : ${check.error}`)
       rows.push({
         fieldId: field.id,
         fieldKey: field.fieldKey,
@@ -81,13 +82,15 @@ export async function createRequest(rawInput: unknown): Promise<{ id: number; re
   if (input.submit) {
     for (const f of fields) {
       if (f.required && !rows.some((r) => r.fieldId === f.id)) {
-        throw new Error(`Le champ "${f.label}" est obligatoire`)
+        throw new ActionError(`Le champ "${f.label}" est obligatoire`)
       }
     }
   }
 
   const reference = generateReference()
   const requestId = await db.transaction(async (tx) => {
+    // Le Bénin n'aura pas 10^12 demandes par an, mais une collision ne doit pas
+    // casser la création : la contrainte d'unicité est rattrapée par runAction.
     const [created] = await tx
       .insert(request)
       .values({
@@ -114,75 +117,56 @@ export async function createRequest(rawInput: unknown): Promise<{ id: number; re
 
   revalidatePath("/dashboard")
   return { id: requestId, reference }
-}
-
-// List the current user's requests with the document type name.
-export async function getMyRequests() {
-  const user = await requireUser()
-  return db
-    .select({
-      id: request.id,
-      reference: request.reference,
-      status: request.status,
-      createdAt: request.createdAt,
-      updatedAt: request.updatedAt,
-      documentTypeName: documentType.name,
-    })
-    .from(request)
-    .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
-    .where(eq(request.userId, user.id))
-    .orderBy(desc(request.createdAt))
-}
-
-// Detailed view of one of the current user's requests.
-export async function getMyRequestDetail(id: number) {
-  const user = await requireUser()
-  const [req] = await db
-    .select()
-    .from(request)
-    .where(and(eq(request.id, id), eq(request.userId, user.id)))
-    .limit(1)
-  if (!req) return null
-
-  const [docType] = await db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1)
-  const values = await db.select().from(requestValue).where(eq(requestValue.requestId, id))
-  const events = await db
-    .select()
-    .from(requestEvent)
-    .where(eq(requestEvent.requestId, id))
-    .orderBy(desc(requestEvent.createdAt))
-
-  return { request: req, documentType: docType, values, events }
-}
-
-// Client submits a previously saved draft.
-export async function submitRequest(id: number) {
-  const user = await requireUser()
-  const [req] = await db
-    .select()
-    .from(request)
-    .where(and(eq(request.id, id), eq(request.userId, user.id)))
-    .limit(1)
-  if (!req) throw new Error("Demande introuvable")
-  if (req.status !== "draft" && req.status !== "need_info") throw new Error("Cette demande ne peut plus être soumise")
-
-  await db.update(request).set({ status: "submitted", updatedAt: new Date() }).where(eq(request.id, id))
-  await db.insert(requestEvent).values({
-    requestId: id,
-    actorId: user.id,
-    actorName: user.name,
-    type: "submitted",
-    message: "Demande soumise",
   })
-  revalidatePath(`/dashboard/demandes/${id}`)
-  revalidatePath("/dashboard")
 }
 
-// Load fields for the request form (used by the new-request page).
-export async function getFieldsForForm(documentTypeId: number) {
-  return db
-    .select()
-    .from(documentField)
-    .where(eq(documentField.documentTypeId, documentTypeId))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
+// Client submits a previously saved draft (or answers a "need_info" request).
+export async function submitRequest(id: number): Promise<ActionResult> {
+  return runAction(async () => {
+    const user = await requireUser()
+    const requestId = z.number().int().positive().parse(id)
+
+    await db.transaction(async (tx) => {
+      const [req] = await tx
+        .select()
+        .from(request)
+        .where(and(eq(request.id, requestId), eq(request.userId, user.id)))
+        .limit(1)
+      if (!req) throw new ActionError("Demande introuvable")
+      if (req.status !== "draft" && req.status !== "need_info") {
+        throw new ActionError("Cette demande ne peut plus être soumise")
+      }
+
+      // Revalider les champs obligatoires au moment de la soumission.
+      const [fields, values] = await Promise.all([
+        tx
+          .select()
+          .from(documentField)
+          .where(and(eq(documentField.documentTypeId, req.documentTypeId), eq(documentField.archived, false))),
+        tx.select({ fieldId: requestValue.fieldId }).from(requestValue).where(eq(requestValue.requestId, requestId)),
+      ])
+      const filled = new Set(values.map((v) => v.fieldId))
+      const missing = fields.find((f) => f.required && !filled.has(f.id))
+      if (missing) throw new ActionError(`Le champ "${missing.label}" est obligatoire`)
+
+      const updated = await tx
+        .update(request)
+        .set({ status: "submitted", updatedAt: new Date() })
+        .where(and(eq(request.id, requestId), inArray(request.status, ["draft", "need_info"])))
+        .returning({ id: request.id })
+      if (updated.length === 0) throw new ActionError("Cette demande ne peut plus être soumise")
+
+      await tx.insert(requestEvent).values({
+        requestId,
+        actorId: user.id,
+        actorName: user.name,
+        type: "submitted",
+        message: req.status === "need_info" ? "Demande complétée et soumise à nouveau" : "Demande soumise",
+      })
+    })
+
+    revalidatePath(`/dashboard/demandes/${requestId}`)
+    revalidatePath("/dashboard")
+    return undefined
+  })
 }

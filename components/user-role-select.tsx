@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { adminUpdateUserRole } from "@/app/actions/admin"
 import { ROLE_LABELS } from "@/lib/roles"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+
+const ROLE_ITEMS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))
 
 export function UserRoleSelect({
   userId,
@@ -24,7 +27,8 @@ export function UserRoleSelect({
   async function handleRoleChange(newRole: string) {
     setLoading(true)
     try {
-      await adminUpdateUserRole(userId, newRole)
+      const result = await adminUpdateUserRole(userId, newRole)
+      if (!result.ok) throw new Error(result.error)
       setRole(newRole)
       toast.success("Rôle utilisateur mis à jour")
       router.refresh()
@@ -38,24 +42,29 @@ export function UserRoleSelect({
 
   if (isSelf) {
     return (
-      <span className="text-xs font-semibold px-2 py-1 bg-slate-100 text-slate-700 rounded border">
+      <span className="text-xs font-semibold px-2 py-1 bg-muted text-muted-foreground rounded border">
         {ROLE_LABELS[role as keyof typeof ROLE_LABELS] ?? role} (Vous)
       </span>
     )
   }
 
   return (
-    <select
+    <Select
+      items={ROLE_ITEMS}
       value={role}
       disabled={loading}
-      onChange={(e) => handleRoleChange(e.target.value)}
-      className="flex h-9 w-40 rounded-md border border-input bg-background px-2.5 py-1 text-xs ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+      onValueChange={(v) => v && v !== role && handleRoleChange(v)}
     >
-      {Object.entries(ROLE_LABELS).map(([key, label]) => (
-        <option key={key} value={key}>
-          {label}
-        </option>
-      ))}
-    </select>
+      <SelectTrigger size="sm" className="w-40 text-xs" aria-label="Rôle de l'utilisateur">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {ROLE_ITEMS.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }

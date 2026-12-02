@@ -85,7 +85,8 @@ export default function AbonnementsSolutionsPage() {
         setErrorMsg(res.error || "Impossible de démarrer le paiement d'abonnement.")
         return
       }
-      router.push(res.paymentUrl)
+      // URL FedaPay absolue : navigation externe.
+      window.location.assign(res.paymentUrl)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Une erreur est survenue lors de la souscription.")
     } finally {

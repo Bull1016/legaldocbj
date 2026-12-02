@@ -26,23 +26,23 @@ type FieldItem = {
   fieldKey: string
   fieldType: string
   required: boolean
-  options: string
+  options: string[]
   helpText: string
   sortOrder: number
 }
 
-/** Parse the comma-separated options string into an array of trimmed non-empty strings */
-function parseOptions(raw: string): string[] {
-  return raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean)
+type InitialField = {
+  id: number
+  label: string
+  fieldKey: string
+  fieldType: string
+  required: boolean
+  options: string[] | null
+  helpText: string | null
+  sortOrder: number
 }
 
-/** Join an array of option strings back into the stored comma-separated format */
-function joinOptions(opts: string[]): string {
-  return opts.join(", ")
-}
+const FIELD_TYPE_ITEMS = FIELD_TYPES.map((t) => ({ value: t.value, label: t.label }))
 
 export function DemarcheFieldsEditor({
   documentTypeId,
@@ -51,7 +51,7 @@ export function DemarcheFieldsEditor({
 }: {
   documentTypeId: number
   documentTypeName: string
-  initialFields: any[]
+  initialFields: InitialField[]
 }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
@@ -62,7 +62,7 @@ export function DemarcheFieldsEditor({
       fieldKey: f.fieldKey,
       fieldType: f.fieldType,
       required: f.required,
-      options: f.options ?? "",
+      options: f.options ?? [],
       helpText: f.helpText ?? "",
       sortOrder: f.sortOrder ?? 0,
     }))
@@ -77,7 +77,7 @@ export function DemarcheFieldsEditor({
         fieldKey: "",
         fieldType: "text",
         required: true,
-        options: "",
+        options: [],
         helpText: "",
         sortOrder: nextOrder,
       },
@@ -100,15 +100,14 @@ export function DemarcheFieldsEditor({
   function addOption(index: number, newOpt: string) {
     const trimmed = newOpt.trim()
     if (!trimmed) return
-    const existing = parseOptions(fields[index].options)
+    const existing = fields[index].options
     if (existing.includes(trimmed)) return
-    updateField(index, { options: joinOptions([...existing, trimmed]) })
+    updateField(index, { options: [...existing, trimmed] })
   }
 
   /** Remove a chip option from a select field */
   function removeOption(index: number, optToRemove: string) {
-    const existing = parseOptions(fields[index].options)
-    updateField(index, { options: joinOptions(existing.filter((o) => o !== optToRemove)) })
+    updateField(index, { options: fields[index].options.filter((o) => o !== optToRemove) })
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -133,7 +132,19 @@ export function DemarcheFieldsEditor({
 
     setLoading(true)
     try {
-      await adminSaveDocumentFields(documentTypeId, fields)
+      const result = await adminSaveDocumentFields(
+        documentTypeId,
+        fields.map((f) => ({
+          ...f,
+          fieldType: f.fieldType as (typeof FIELD_TYPES)[number]["value"],
+          options: f.fieldType === "select" ? f.options : undefined,
+        }))
+      )
+      if (!result.ok) {
+        toast.error(result.error)
+        setLoading(false)
+        return
+      }
       toast.success("Champs de la démarche enregistrés avec succès !")
       router.push("/admin/demarches")
       router.refresh()
@@ -222,6 +233,7 @@ export function DemarcheFieldsEditor({
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor={`type-${idx}`}>Type de saisie</Label>
                     <Select
+                      items={FIELD_TYPE_ITEMS}
                       value={field.fieldType}
                       onValueChange={(val) => val && updateField(idx, { fieldType: val })}
                     >
@@ -264,7 +276,7 @@ export function DemarcheFieldsEditor({
                   {field.fieldType === "select" && (
                     <OptionsEditor
                       fieldIndex={idx}
-                      options={parseOptions(field.options)}
+                      options={field.options}
                       onAdd={(opt) => addOption(idx, opt)}
                       onRemove={(opt) => removeOption(idx, opt)}
                     />
@@ -290,11 +302,9 @@ export function DemarcheFieldsEditor({
           <Button type="submit" disabled={loading} className="gap-1.5">
             <Save className="h-4 w-4" /> {loading ? "Enregistrement..." : "Enregistrer la configuration"}
           </Button>
-          <Button
-            render={<Link href="/admin/demarches">Annuler</Link>}
-            variant="outline"
-            type="button"
-          />
+          <Button nativeButton={false} render={<Link href="/admin/demarches" />} variant="outline">
+            Annuler
+          </Button>
         </div>
       </form>
     </div>

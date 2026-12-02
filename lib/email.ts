@@ -53,7 +53,11 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
     console.log(`[NOTIFICATION E-MAIL (Simulé / Log)]`)
     console.log(`À: ${to}`)
     console.log(`Sujet: ${subject}`)
-    console.log(`Contenu: ${html.replace(/<[^>]+>/g, " ").slice(0, 300)}...`)
+    console.log(`Contenu: ${html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 300)}...`)
+    // Liens complets (vérification d'e-mail, réinitialisation) pour pouvoir tester en local.
+    for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
+      console.log(`Lien: ${href.replace(/&amp;/g, "&")}`)
+    }
     console.log("==========================================")
   } else {
     console.log(`[NOTIFICATION E-MAIL (Simulé)] Subject: ${subject}`)

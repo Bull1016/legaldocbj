@@ -15,6 +15,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Signature manquante ou non configurée" }, { status: 401 })
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- charge utile FedaPay non typée, champs lus défensivement
     let body: any
     try {
       body = verifyFedaPayWebhook(rawBody, signature, webhookSecret)

@@ -24,7 +24,18 @@ async function main() {
     if (password === "mot_de_passe_par_defaut_admin") {
       throw new Error("Remplacez la valeur d'exemple de ADMIN_PASS")
     }
-    await auth.api.signUpEmail({ body: { email, password, name } })
+    // Création directe via l'adaptateur Better Auth (même hachage que l'inscription),
+    // sans passer par /sign-up : aucun e-mail de vérification n'est envoyé.
+    const ctx = await auth.$context
+    const hash = await ctx.password.hash(password)
+    const created = await ctx.internalAdapter.createUser({ email, name, emailVerified: true }, { method: "email-password" })
+    if (!created) throw new Error("La création du compte a échoué")
+    await ctx.internalAdapter.linkAccount({
+      userId: created.id,
+      providerId: "credential",
+      accountId: created.id,
+      password: hash,
+    })
     ;[existing] = await db.select({ id: user.id, role: user.role }).from(user).where(eq(user.email, email))
     if (!existing) throw new Error("La création du compte a échoué")
     console.log(`Compte créé : ${email}`)
@@ -35,7 +46,13 @@ async function main() {
     return
   }
 
-  await db.update(user).set({ role: "admin", updatedAt: new Date() }).where(eq(user.id, existing.id))
+
+  // Compte créé par l'exploitant : l'adresse est considérée comme vérifiée.
+  // La 2FA sera exigée à la première connexion au back-office.
+  await db
+    .update(user)
+    .set({ role: "admin", emailVerified: true, updatedAt: new Date() })
+    .where(eq(user.id, existing.id))
   await createAuditLog({
     actorId: "system",
     actorName: "scripts/create-admin",

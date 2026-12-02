@@ -55,7 +55,7 @@ export default async function PaymentCheckoutPage({
     }
     await processPaymentSuccess({
       reference,
-      transactionId: `SIM-${Date.now()}`,
+      transactionId: `SIM-${crypto.randomUUID()}`,
       mode: "MTN Mobile Money Sandbox",
     })
     if (currentPay.requestId) {

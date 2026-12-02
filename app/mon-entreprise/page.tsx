@@ -1,6 +1,7 @@
 import { db } from "@/lib/db"
 import { company } from "@/lib/db/schema"
-import { requireUser } from "@/lib/session"
+import { getSessionUser } from "@/lib/session"
+import { redirect } from "next/navigation"
 import { eq } from "drizzle-orm"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
@@ -11,13 +12,11 @@ import Link from "next/link"
 export const dynamic = "force-dynamic"
 
 export default async function MonEntreprisePage() {
-  const user = await requireUser()
-  let companiesList: Array<typeof company.$inferSelect> = []
-  try {
-    companiesList = await db.select().from(company).where(eq(company.userId, user.id))
-  } catch (e) {
-    companiesList = []
-  }
+  const user = await getSessionUser()
+  if (!user) redirect("/sign-in?next=/mon-entreprise")
+
+  // Une panne de base remonte à app/error.tsx au lieu d'afficher « aucune entreprise ».
+  const companiesList = await db.select().from(company).where(eq(company.userId, user.id))
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -30,14 +29,9 @@ export default async function MonEntreprisePage() {
               Gérez votre dossier juridique numérique, suivez vos formalités et anticipez vos obligations fiscales &amp; sociales.
             </p>
           </div>
-          <Button
-            render={
-              <Link href="/dashboard/nouvelle-demande">
-                <Plus className="w-4 h-4" /> Nouvelle Entreprise / Formalité
-              </Link>
-            }
-            className="font-semibold gap-2"
-          />
+          <Button nativeButton={false} render={<Link href="/dashboard/nouvelle-demande" />} className="font-semibold gap-2">
+            <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle Entreprise / Formalité
+          </Button>
         </div>
 
         {companiesList.length === 0 ? (
@@ -47,9 +41,9 @@ export default async function MonEntreprisePage() {
             <p className="text-muted-foreground text-sm max-w-md mx-auto mt-2 mb-6">
               Vous n&apos;avez pas encore créé ou immatriculé d&apos;entreprise sur LegalDoc BJ. LANCEZ-VOUS EN QUELQUES CLICS !
             </p>
-            <Button
-              render={<Link href="/quiz-forme-juridique">Créer mon entreprise maintenant</Link>}
-            />
+            <Button nativeButton={false} render={<Link href="/quiz-forme-juridique" />}>
+              Créer mon entreprise maintenant
+            </Button>
           </Card>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

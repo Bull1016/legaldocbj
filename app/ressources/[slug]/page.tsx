@@ -77,6 +77,8 @@ export default async function ResourceArticlePage({
       .limit(1)
     dbArticle = fetched || null
   } catch (e) {
+    // Repli sur les articles statiques, mais la panne doit rester visible dans les logs.
+    console.error("Lecture de l'article impossible :", e)
     dbArticle = null
   }
 
