@@ -1,19 +1,18 @@
+import { redirect } from "next/navigation"
 import Link from "next/link"
 import { LayoutDashboard, FilePlus2, FolderOpen, Plus, Inbox } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
+import { clientNav } from "@/components/client-nav"
 import { StatusBadge } from "@/components/status-badge"
 import { getSessionUser } from "@/lib/session"
-import { getMyRequests } from "@/app/actions/requests"
+import { getMyRequests } from "@/lib/queries"
 
-const clientNav = [
-  { href: "/dashboard", label: "Tableau de bord", icon: LayoutDashboard },
-  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: FilePlus2 },
-]
 
 export default async function ClientDashboardPage() {
-  const user = (await getSessionUser())!
+  const user = await getSessionUser()
+  if (!user) redirect("/sign-in?next=/dashboard")
   const requests = await getMyRequests()
 
   const active = requests.filter((r) => !["completed", "rejected"].includes(r.status)).length
@@ -26,10 +25,8 @@ export default async function ClientDashboardPage() {
       currentPath="/dashboard"
       title="Tableau de bord"
       action={
-        <Button asChild size="sm">
-          <Link href="/dashboard/nouvelle-demande">
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Nouvelle demande
-          </Link>
+        <Button size="sm" nativeButton={false} render={<Link href="/dashboard/nouvelle-demande" />}>
+          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Nouvelle demande
         </Button>
       }
     >
@@ -50,8 +47,8 @@ export default async function ClientDashboardPage() {
             <Inbox className="h-6 w-6" aria-hidden="true" />
           </span>
           <p className="text-muted-foreground">Vous n&apos;avez pas encore de demande.</p>
-          <Button asChild>
-            <Link href="/dashboard/nouvelle-demande">Créer ma première demande</Link>
+          <Button nativeButton={false} render={<Link href="/dashboard/nouvelle-demande" />}>
+            Créer ma première demande
           </Button>
         </Card>
       ) : (

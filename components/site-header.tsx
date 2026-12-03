@@ -8,6 +8,8 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { Menu } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useSession } from "@/lib/auth-client"
+import { UserMenu } from "@/components/user-menu"
 
 const NAV_LINKS = [
   { href: "/quiz-forme-juridique", label: "Créer mon entreprise" },
@@ -16,11 +18,22 @@ const NAV_LINKS = [
   { href: "/simulateur", label: "Simulateur" },
   { href: "/abonnements", label: "Solutions Entreprises" },
   { href: "/ressources", label: "Ressources" },
+  { href: "/faq", label: "FAQ" },
 ]
 
 export function SiteHeader() {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
+  const { data: session, isPending } = useSession()
+  const sessionUser = session?.user
+    ? {
+        id: session.user.id,
+        name: session.user.name,
+        email: session.user.email,
+        role: (session.user as { role?: string }).role ?? "client",
+        twoFactorEnabled: Boolean((session.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled),
+      }
+    : null
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
@@ -48,17 +61,22 @@ export function SiteHeader() {
 
         <div className="flex items-center gap-2">
           <Link
-            href="/mon-entreprise"
+            href="/dashboard/entreprise"
             className={cn(buttonVariants({ size: "sm" }), "hidden sm:inline-flex font-semibold")}
           >
             Mon espace entreprise
           </Link>
-          <Link
-            href="/sign-in"
-            className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
-          >
-            Connexion
-          </Link>
+          {sessionUser ? (
+            <UserMenu user={sessionUser} />
+          ) : (
+            <Link
+              href="/sign-in"
+              aria-disabled={isPending || undefined}
+              className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+            >
+              Connexion
+            </Link>
+          )}
 
           {/* Mobile hamburger */}
           <Sheet open={open} onOpenChange={setOpen}>
@@ -99,7 +117,7 @@ export function SiteHeader() {
                 ))}
                 <div className="my-2 border-t border-border" />
                 <Link
-                  href="/mon-entreprise"
+                  href="/dashboard/entreprise"
                   onClick={() => setOpen(false)}
                   className={cn(buttonVariants({ size: "sm" }), "font-semibold w-full text-center justify-center")}
                 >

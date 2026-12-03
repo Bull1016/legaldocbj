@@ -6,18 +6,30 @@ import { Button } from "@/components/ui/button"
 import { submitRequest } from "@/app/actions/requests"
 import { toast } from "sonner"
 
-export function SubmitDraftButton({ requestId }: { requestId: number }) {
+export function SubmitDraftButton({ requestId, label = "Soumettre la demande" }: { requestId: number; label?: string }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
 
   async function onClick() {
     setLoading(true)
     try {
-      await submitRequest(requestId)
+      const result = await submitRequest(requestId)
+      if (!result.ok) {
+        toast.error(result.error)
+        return
+      }
+      if (result.data.paymentUrl) {
+        window.location.assign(result.data.paymentUrl)
+        return
+      }
+      if (result.data.paymentError) {
+        toast.error(`Le paiement n'a pas pu démarrer : ${result.data.paymentError}`)
+        return
+      }
       toast.success("Demande soumise avec succès")
       router.refresh()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Une erreur est survenue")
+    } catch {
+      toast.error("Une erreur est survenue")
     } finally {
       setLoading(false)
     }
@@ -25,7 +37,7 @@ export function SubmitDraftButton({ requestId }: { requestId: number }) {
 
   return (
     <Button onClick={onClick} disabled={loading} size="sm">
-      {loading ? "Soumission..." : "Soumettre la demande"}
+      {loading ? "Patientez…" : label}
     </Button>
   )
 }

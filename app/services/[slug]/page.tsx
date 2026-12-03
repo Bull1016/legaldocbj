@@ -85,8 +85,8 @@ export default async function ServiceDetailPage({
         </Card>
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <Button asChild size="lg">
-            <Link href={cta}>Démarrer cette demande</Link>
+          <Button size="lg" nativeButton={false} render={<Link href={cta} />}>
+            Démarrer cette demande
           </Button>
           {!user && (
             <p className="text-sm text-muted-foreground">

@@ -1,0 +1,283 @@
+import "server-only"
+
+import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm"
+import { db } from "@/lib/db"
+import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
+import { alias } from "drizzle-orm/pg-core"
+import { requireAdmin, requireStaff } from "@/lib/authz"
+
+// Lectures du back-office. Ce ne sont pas des server actions : elles sont appelées
+// depuis des Server Components et revérifient malgré tout le rôle.
+
+export const PAGE_SIZE = 50
+
+export async function adminGetStats() {
+  await requireStaff()
+
+  const [byStatus, [totalUsers], [totalTypes]] = await Promise.all([
+    db.select({ status: request.status, value: count() }).from(request).groupBy(request.status),
+    db.select({ value: count() }).from(user),
+    db.select({ value: count() }).from(documentType),
+  ])
+
+  const countOf = (status: string) => byStatus.find((r) => r.status === status)?.value ?? 0
+  return {
+    requests: {
+      total: byStatus.reduce((sum, r) => sum + r.value, 0),
+      submitted: countOf("submitted"),
+      inReview: countOf("in_review"),
+      needInfo: countOf("need_info"),
+      completed: countOf("completed"),
+    },
+    users: { total: totalUsers?.value ?? 0 },
+    documentTypes: { total: totalTypes?.value ?? 0 },
+  }
+}
+
+export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limit?: number; offset?: number } = {}) {
+  await requireStaff()
+
+  return db
+    .select({
+      id: request.id,
+      reference: request.reference,
+      status: request.status,
+      createdAt: request.createdAt,
+      updatedAt: request.updatedAt,
+      documentTypeName: documentType.name,
+      clientName: user.name,
+      clientEmail: user.email,
+      assignedToId: request.assignedTo,
+    })
+    .from(request)
+    .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
+    .leftJoin(user, eq(request.userId, user.id))
+    .orderBy(desc(request.createdAt))
+    .limit(limit)
+    .offset(offset)
+}
+
+export async function adminCountRequests() {
+  await requireStaff()
+  const [row] = await db.select({ value: count() }).from(request)
+  return row?.value ?? 0
+}
+
+export async function adminGetRequestDetail(id: number) {
+  await requireStaff()
+
+  const [req] = await db.select().from(request).where(eq(request.id, id)).limit(1)
+  if (!req) return null
+
+  const [[docType], [client], values, events, assignees] = await Promise.all([
+    db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
+    db
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt })
+      .from(user)
+      .where(eq(user.id, req.userId))
+      .limit(1),
+    db.select().from(requestValue).where(eq(requestValue.requestId, id)),
+    db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
+    db
+      .select({ id: user.id, name: user.name, email: user.email, role: user.role })
+      .from(user)
+      .where(inArray(user.role, ["admin", "agent"]))
+      .orderBy(asc(user.name)),
+  ])
+
+  return { request: req, documentType: docType, client, values, events, assignees }
+}
+
+/** Tous les champs d'une démarche, archivés compris (pour afficher l'historique). */
+export async function staffGetDocumentFields(documentTypeId: number) {
+  await requireStaff()
+  return db
+    .select()
+    .from(documentField)
+    .where(eq(documentField.documentTypeId, documentTypeId))
+    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
+}
+
+/** Champs actifs, pour l'éditeur de champs (admin). */
+export async function adminGetDocumentFields(documentTypeId: number) {
+  await requireAdmin()
+  return db
+    .select()
+    .from(documentField)
+    .where(and(eq(documentField.documentTypeId, documentTypeId), eq(documentField.archived, false)))
+    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
+}
+
+export async function adminGetUsers({ limit = PAGE_SIZE, offset = 0 }: { limit?: number; offset?: number } = {}) {
+  await requireAdmin()
+  return db
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      emailVerified: user.emailVerified,
+      twoFactorEnabled: user.twoFactorEnabled,
+      createdAt: user.createdAt,
+    })
+    .from(user)
+    .orderBy(desc(user.createdAt))
+    .limit(limit)
+    .offset(offset)
+}
+
+export async function adminCountUsers() {
+  await requireAdmin()
+  const [row] = await db.select({ value: count() }).from(user)
+  return row?.value ?? 0
+}
+
+export async function adminGetDocumentTypes() {
+  await requireAdmin()
+
+  return db
+    .select({
+      id: documentType.id,
+      name: documentType.name,
+      slug: documentType.slug,
+      description: documentType.description,
+      category: documentType.category,
+      price: documentType.price,
+      active: documentType.active,
+      country: documentType.country,
+      createdBy: documentType.createdBy,
+      createdAt: documentType.createdAt,
+      updatedAt: documentType.updatedAt,
+      fieldCount: sql<number>`count(${documentField.id})::int`,
+    })
+    .from(documentType)
+    .leftJoin(
+      documentField,
+      and(eq(documentField.documentTypeId, documentType.id), eq(documentField.archived, false))
+    )
+    .groupBy(documentType.id)
+    .orderBy(asc(documentType.name))
+}
+
+export async function adminGetAuditLogs({
+  limit = PAGE_SIZE,
+  offset = 0,
+  action,
+  search,
+}: {
+  limit?: number
+  offset?: number
+  action?: string
+  search?: string
+} = {}) {
+  await requireAdmin()
+
+  const filters: SQL[] = []
+  if (action) filters.push(eq(auditLog.action, action))
+  if (search) {
+    const pattern = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+    const match = or(
+      ilike(auditLog.actorName, pattern),
+      ilike(auditLog.entityId, pattern),
+      ilike(auditLog.details, pattern),
+      ilike(auditLog.ipAddress, pattern)
+    )
+    if (match) filters.push(match)
+  }
+  const where = filters.length > 0 ? and(...filters) : undefined
+
+  const [rows, [total], actions] = await Promise.all([
+    db
+      .select()
+      .from(auditLog)
+      .where(where)
+      .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
+      .limit(limit)
+      .offset(offset),
+    db.select({ value: count() }).from(auditLog).where(where),
+    db.selectDistinct({ action: auditLog.action }).from(auditLog).orderBy(asc(auditLog.action)),
+  ])
+
+  return { rows, total: total?.value ?? 0, actions: actions.map((a) => a.action) }
+}
+
+export async function staffGetLegalAdvice({
+  limit = PAGE_SIZE,
+  offset = 0,
+  status,
+}: { limit?: number; offset?: number; status?: string } = {}) {
+  await requireStaff()
+  const agent = alias(user, "agent")
+  const where = status ? eq(legalAdvice.status, status) : undefined
+  const [rows, [total]] = await Promise.all([
+    db
+      .select({
+        id: legalAdvice.id,
+        subject: legalAdvice.subject,
+        category: legalAdvice.category,
+        status: legalAdvice.status,
+        createdAt: legalAdvice.createdAt,
+        clientName: user.name,
+        agentName: agent.name,
+      })
+      .from(legalAdvice)
+      .leftJoin(user, eq(user.id, legalAdvice.userId))
+      .leftJoin(agent, eq(agent.id, legalAdvice.assignedAgentId))
+      .where(where)
+      .orderBy(desc(legalAdvice.createdAt))
+      .limit(limit)
+      .offset(offset),
+    db.select({ value: count() }).from(legalAdvice).where(where),
+  ])
+  return { rows, total: total?.value ?? 0 }
+}
+
+export async function staffGetLegalAdviceDetail(id: number) {
+  await requireStaff()
+  const [row] = await db.select().from(legalAdvice).where(eq(legalAdvice.id, id)).limit(1)
+  if (!row) return null
+  const [[client], assignees, [answeredBy]] = await Promise.all([
+    db.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, row.userId)).limit(1),
+    db
+      .select({ id: user.id, name: user.name, role: user.role })
+      .from(user)
+      .where(inArray(user.role, ["admin", "agent"]))
+      .orderBy(asc(user.name)),
+    row.answeredBy
+      ? db.select({ name: user.name }).from(user).where(eq(user.id, row.answeredBy)).limit(1)
+      : Promise.resolve([] as { name: string }[]),
+  ])
+  return { advice: row, client, assignees, answeredByName: answeredBy?.name ?? null }
+}
+
+export async function adminGetTemplates() {
+  await requireAdmin()
+  return db.select().from(legalTemplate).orderBy(asc(legalTemplate.category), asc(legalTemplate.title))
+}
+
+export async function adminGetTemplate(id: number) {
+  await requireAdmin()
+  const [row] = await db.select().from(legalTemplate).where(eq(legalTemplate.id, id)).limit(1)
+  return row ?? null
+}
+
+export async function adminGetArticles() {
+  await requireAdmin()
+  return db
+    .select({
+      id: resourceArticle.id,
+      title: resourceArticle.title,
+      slug: resourceArticle.slug,
+      category: resourceArticle.category,
+      published: resourceArticle.published,
+      updatedAt: resourceArticle.updatedAt,
+    })
+    .from(resourceArticle)
+    .orderBy(desc(resourceArticle.updatedAt))
+}
+
+export async function adminGetArticle(id: number) {
+  await requireAdmin()
+  const [row] = await db.select().from(resourceArticle).where(eq(resourceArticle.id, id)).limit(1)
+  return row ?? null
+}

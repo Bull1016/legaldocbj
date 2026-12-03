@@ -1,24 +1,23 @@
+import { redirect } from "next/navigation"
 import Link from "next/link"
 import { ArrowLeft, LayoutDashboard, FilePlus2 } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
+import { clientNav } from "@/components/client-nav"
 import { ServiceCard } from "@/components/service-card"
 import { RequestForm } from "@/components/request-form"
 import { getSessionUser } from "@/lib/session"
-import { getActiveDocumentTypes, getDocumentTypeBySlug, getFieldsForDocumentType } from "@/lib/queries"
+import { getActiveDocumentTypes, getDocumentTypeBySlug, getFieldsForDocumentType, getMyCompanies } from "@/lib/queries"
 import { formatPrice } from "@/lib/status"
 
-const clientNav = [
-  { href: "/dashboard", label: "Tableau de bord", icon: LayoutDashboard },
-  { href: "/dashboard/nouvelle-demande", label: "Nouvelle demande", icon: FilePlus2 },
-]
 
 export default async function NewRequestPage({
   searchParams,
 }: {
   searchParams: Promise<{ service?: string; forme?: string }>
 }) {
-  const user = (await getSessionUser())!
+  const user = await getSessionUser()
+  if (!user) redirect("/sign-in?next=/dashboard/nouvelle-demande")
   const { service, forme } = await searchParams
   const slug = service ?? (forme ? "creation-entreprise" : undefined)
 
@@ -55,7 +54,7 @@ export default async function NewRequestPage({
           )}
 
           <Card className="mt-6 max-w-2xl p-6">
-            <FormLoader documentTypeId={selected.id} legalForm={forme} />
+            <FormLoader userId={user.id} documentTypeId={selected.id} price={selected.price} legalForm={forme} />
           </Card>
         </>
       )}
@@ -81,11 +80,24 @@ async function ServicePicker() {
   )
 }
 
-async function FormLoader({ documentTypeId, legalForm }: { documentTypeId: number; legalForm?: string }) {
-  const fields = await getFieldsForDocumentType(documentTypeId)
+async function FormLoader({
+  userId,
+  documentTypeId,
+  price,
+  legalForm,
+}: {
+  userId: string
+  documentTypeId: number
+  price: number
+  legalForm?: string
+}) {
+  const [fields, { companies }] = await Promise.all([getFieldsForDocumentType(documentTypeId), getMyCompanies()])
   return (
     <RequestForm
+      userId={userId}
       documentTypeId={documentTypeId}
+      price={price}
+      companies={companies.map((c) => ({ id: c.id, name: c.name }))}
       fields={fields}
       initialValues={legalForm ? { legal_form: legalForm } : undefined}
     />

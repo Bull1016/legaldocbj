@@ -121,7 +121,7 @@ export default function QuizFormeJuridiquePage() {
       <main className="flex-1 container mx-auto px-4 py-12 max-w-2xl">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-warning/15 text-warning-foreground rounded-full text-xs font-semibold mb-3 border border-warning/30">
-            <HelpCircle className="w-4 h-4" /> Assistant d'Orientation Juridique
+            <HelpCircle className="w-4 h-4" /> Assistant d’Orientation Juridique
           </div>
           <h1 className="text-3xl font-extrabold text-foreground">Quel statut juridique choisir ?</h1>
           <p className="text-muted-foreground mt-2 text-sm">
@@ -203,9 +203,12 @@ export default function QuizFormeJuridiquePage() {
             </CardContent>
             <CardFooter className="p-6 bg-muted/40 border-t flex flex-col gap-3 rounded-b-xl">
               <Button
-                render={<Link href={`/dashboard/nouvelle-demande?forme=${result.forme}`}>Lancer la création de mon entreprise</Link>}
+                nativeButton={false}
+                render={<Link href={`/dashboard/nouvelle-demande?forme=${result.forme}`} />}
                 className="w-full py-6 text-base font-bold rounded-xl"
-              />
+              >
+                Lancer la création de mon entreprise
+              </Button>
               <Button variant="ghost" onClick={handleReset} className="text-xs text-muted-foreground flex items-center justify-center gap-1">
                 <RotateCcw className="w-3.5 h-3.5" /> Recommencer le test
               </Button>

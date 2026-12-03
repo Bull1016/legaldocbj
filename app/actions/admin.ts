@@ -1,397 +1,495 @@
 "use server"
 
-import { db } from "@/lib/db"
-import {
-  user,
-  request,
-  requestValue,
-  requestEvent,
-  documentType,
-  documentField,
-} from "@/lib/db/schema"
-import { requireUser } from "@/lib/session"
-import { isStaff, isAdmin } from "@/lib/roles"
-import { and, asc, desc, eq, count } from "drizzle-orm"
+import { and, eq, inArray, ne } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
+import { z } from "zod"
+import { db } from "@/lib/db"
+import { documentField, documentType, request, requestEvent, requestValue, user } from "@/lib/db/schema"
+import { ActionError, runAction } from "@/lib/actions"
+import type { ActionResult } from "@/lib/action-result"
+import { createAuditLog } from "@/lib/audit"
+import { notifyRequestStatusChanged } from "@/lib/notifications"
+import { requireAdmin, requireStaff } from "@/lib/authz"
+import { ROLES, isStaff } from "@/lib/roles"
+import { FIELD_TYPE_VALUES, REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
 
-// Check staff membership (admin or agent)
-export async function requireStaff() {
-  const me = await requireUser()
-  if (!isStaff(me.role)) {
-    throw new Error("Accès interdit : vous devez être membre du personnel")
-  }
-  return me
-}
+// Chaque action : contrôle du rôle → validation Zod → écriture transactionnelle
+// → journal d'audit → revalidation. Les lectures sont dans lib/admin-queries.ts.
 
-// Check admin role
-export async function requireAdmin() {
-  const me = await requireUser()
-  if (!isAdmin(me.role)) {
-    throw new Error("Accès interdit : vous devez être administrateur")
-  }
-  return me
-}
+const idSchema = z.number({ error: "Identifiant invalide" }).int().positive("Identifiant invalide")
 
-// 1. Get statistics for admin dashboard
-export async function adminGetStats() {
-  await requireStaff()
+// ---------------------------------------------------------------------------
+// Demandes
+// ---------------------------------------------------------------------------
 
-  // Get total requests
-  const [totalReqs] = await db.select({ value: count() }).from(request)
-  const [submittedReqs] = await db
-    .select({ value: count() })
-    .from(request)
-    .where(eq(request.status, "submitted"))
-  const [inReviewReqs] = await db
-    .select({ value: count() })
-    .from(request)
-    .where(eq(request.status, "in_review"))
-  const [needInfoReqs] = await db
-    .select({ value: count() })
-    .from(request)
-    .where(eq(request.status, "need_info"))
-  const [completedReqs] = await db
-    .select({ value: count() })
-    .from(request)
-    .where(eq(request.status, "completed"))
+const updateStatusSchema = z.object({
+  id: idSchema,
+  status: z.enum(REQUEST_STATUSES as [RequestStatus, ...RequestStatus[]], { error: "Statut inconnu" }),
+  message: z.string().trim().max(2000, "Message trop long (2000 caractères maximum)").optional(),
+})
 
-  // Get total users
-  const [totalUsers] = await db.select({ value: count() }).from(user)
-
-  // Get total document types
-  const [totalTypes] = await db.select({ value: count() }).from(documentType)
-
-  return {
-    requests: {
-      total: totalReqs?.value ?? 0,
-      submitted: submittedReqs?.value ?? 0,
-      inReview: inReviewReqs?.value ?? 0,
-      needInfo: needInfoReqs?.value ?? 0,
-      completed: completedReqs?.value ?? 0,
-    },
-    users: {
-      total: totalUsers?.value ?? 0,
-    },
-    documentTypes: {
-      total: totalTypes?.value ?? 0,
-    },
-  }
-}
-
-// 2. Get list of all requests
-export async function adminGetRequests() {
-  await requireStaff()
-
-  return db
-    .select({
-      id: request.id,
-      reference: request.reference,
-      status: request.status,
-      createdAt: request.createdAt,
-      updatedAt: request.updatedAt,
-      documentTypeName: documentType.name,
-      clientName: user.name,
-      clientEmail: user.email,
-      assignedToId: request.assignedTo,
-    })
-    .from(request)
-    .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
-    .leftJoin(user, eq(request.userId, user.id))
-    .orderBy(desc(request.createdAt))
-}
-
-// 3. Get request details (including values, events, etc.)
-export async function adminGetRequestDetail(id: number) {
-  await requireStaff()
-
-  const [req] = await db.select().from(request).where(eq(request.id, id)).limit(1)
-  if (!req) return null
-
-  const [docType] = await db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1)
-  const [client] = await db.select().from(user).where(eq(user.id, req.userId)).limit(1)
-  const values = await db.select().from(requestValue).where(eq(requestValue.requestId, id))
-  const events = await db
-    .select()
-    .from(requestEvent)
-    .where(eq(requestEvent.requestId, id))
-    .orderBy(desc(requestEvent.createdAt))
-
-  // Get list of potential assignees (all admins and agents)
-  const staffMembers = await db
-    .select({
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-    })
-    .from(user)
-    .orderBy(asc(user.name))
-
-  const assignees = staffMembers.filter((u) => isStaff(u.role))
-
-  return {
-    request: req,
-    documentType: docType,
-    client,
-    values,
-    events,
-    assignees,
-  }
-}
-
-// 4. Update request status
-export async function adminUpdateRequestStatus(id: number, status: string, message: string) {
-  const me = await requireStaff()
-
-  // Ensure request exists
-  const [req] = await db.select().from(request).where(eq(request.id, id)).limit(1)
-  if (!req) throw new Error("Demande introuvable")
-
-  await db
-    .update(request)
-    .set({
-      status,
-      updatedAt: new Date(),
-    })
-    .where(eq(request.id, id))
-
-  await db.insert(requestEvent).values({
-    requestId: id,
-    actorId: me.id,
-    actorName: me.name,
-    type: status,
-    message: message || `Changement de statut : ${status}`,
-  })
-
-  revalidatePath(`/admin/demandes/${id}`)
-  revalidatePath("/admin")
-  revalidatePath("/dashboard")
-  revalidatePath(`/dashboard/demandes/${id}`)
-}
-
-// 5. Assign request to staff member
-export async function adminAssignRequest(id: number, assignedToId: string | null) {
-  const me = await requireStaff()
-
-  // Ensure request exists
-  const [req] = await db.select().from(request).where(eq(request.id, id)).limit(1)
-  if (!req) throw new Error("Demande introuvable")
-
-  let assigneeName = "Non assigné"
-  if (assignedToId) {
-    const [assignee] = await db.select().from(user).where(eq(user.id, assignedToId)).limit(1)
-    if (!assignee) throw new Error("Agent désigné introuvable")
-    assigneeName = assignee.name
-  }
-
-  await db
-    .update(request)
-    .set({
-      assignedTo: assignedToId,
-      updatedAt: new Date(),
-    })
-    .where(eq(request.id, id))
-
-  await db.insert(requestEvent).values({
-    requestId: id,
-    actorId: me.id,
-    actorName: me.name,
-    type: "assigned",
-    message: assignedToId ? `Assignée à ${assigneeName}` : "Demande désassignée",
-  })
-
-  revalidatePath(`/admin/demandes/${id}`)
-  revalidatePath("/admin")
-  revalidatePath("/dashboard")
-}
-
-// 6. Get all users (Admin only)
-export async function adminGetUsers() {
-  await requireAdmin()
-
-  return db.select().from(user).orderBy(desc(user.createdAt))
-}
-
-// 7. Update user role (Admin only)
-export async function adminUpdateUserRole(userId: string, newRole: string) {
-  const me = await requireAdmin()
-
-  if (userId === me.id) {
-    throw new Error("Vous ne pouvez pas modifier votre propre rôle")
-  }
-
-  const [targetUser] = await db.select().from(user).where(eq(user.id, userId)).limit(1)
-  if (!targetUser) throw new Error("Utilisateur introuvable")
-
-  await db
-    .update(user)
-    .set({
-      role: newRole,
-      updatedAt: new Date(),
-    })
-    .where(eq(user.id, userId))
-
-  revalidatePath("/admin/utilisateurs")
-  revalidatePath("/admin")
-}
-
-// 8. Get all document types and their field counts
-export async function adminGetDocumentTypes() {
-  await requireAdmin()
-
-  const list = await db.select().from(documentType).orderBy(asc(documentType.name))
-
-  const results = []
-  for (const doc of list) {
-    const [fieldCount] = await db
-      .select({ value: count() })
-      .from(documentField)
-      .where(eq(documentField.documentTypeId, doc.id))
-
-    results.push({
-      ...doc,
-      fieldCount: fieldCount?.value ?? 0,
-    })
-  }
-
-  return results
-}
-
-// 9. Create a new document type (Admin only)
-export async function adminCreateDocumentType(input: {
-  name: string
-  slug: string
-  description?: string
-  category?: string
-  price: number // in XOF
-  active: boolean
-}) {
-  const me = await requireAdmin()
-
-  if (!Number.isInteger(input.price) || input.price < 0) {
-    throw new Error("Le prix doit être un nombre entier positif ou nul.")
-  }
-
-  // Verify slug uniqueness
-  const [existing] = await db
-    .select()
-    .from(documentType)
-    .where(eq(documentType.slug, input.slug))
-    .limit(1)
-
-  if (existing) {
-    throw new Error(`Le slug "${input.slug}" est déjà utilisé par une autre démarche.`)
-  }
-
-  const [inserted] = await db
-    .insert(documentType)
-    .values({
-      name: input.name,
-      slug: input.slug,
-      description: input.description ?? null,
-      category: input.category ?? null,
-      price: input.price,
-      active: input.active,
-      createdBy: me.id,
-    })
-    .returning()
-
-  revalidatePath("/admin/demarches")
-  revalidatePath("/dashboard/nouvelle-demande")
-  revalidatePath("/")
-  return inserted
-}
-
-// 10. Update document type (Admin only)
-export async function adminUpdateDocumentType(
+export async function adminUpdateRequestStatus(
   id: number,
-  input: {
-    name: string
-    slug: string
-    description?: string
-    category?: string
-    price: number
-    active: boolean
-  }
-) {
-  await requireAdmin()
+  status: string,
+  message: string
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireStaff()
+    const input = updateStatusSchema.parse({ id, status, message })
 
-  if (!Number.isInteger(input.price) || input.price < 0) {
-    throw new Error("Le prix doit être un nombre entier positif ou nul.")
-  }
+    const notification = await db.transaction(async (tx) => {
+      const [req] = await tx.select().from(request).where(eq(request.id, input.id)).limit(1)
+      if (!req) throw new ActionError("Demande introuvable")
+      if (!canStaffTransition(req.status, input.status)) {
+        throw new ActionError(
+          `Transition impossible : ${STATUS_LABELS[req.status as RequestStatus] ?? req.status} → ${STATUS_LABELS[input.status]}`
+        )
+      }
 
-  // Verify slug uniqueness against other types
-  const list = await db.select().from(documentType).where(eq(documentType.slug, input.slug))
-  const other = list.find((d) => d.id !== id)
-  if (other) {
-    throw new Error(`Le slug "${input.slug}" est déjà utilisé par une autre démarche.`)
-  }
+      // Mise à jour conditionnelle : échoue si quelqu'un a changé le statut entre-temps.
+      const updated = await tx
+        .update(request)
+        .set({ status: input.status, updatedAt: new Date() })
+        .where(and(eq(request.id, input.id), eq(request.status, req.status)))
+        .returning({ id: request.id })
+      if (updated.length === 0) throw new ActionError("La demande a été modifiée entre-temps, rechargez la page")
 
-  await db
-    .update(documentType)
-    .set({
-      name: input.name,
-      slug: input.slug,
-      description: input.description ?? null,
-      category: input.category ?? null,
-      price: input.price,
-      active: input.active,
-      updatedAt: new Date(),
+      await tx.insert(requestEvent).values({
+        requestId: input.id,
+        actorId: me.id,
+        actorName: me.name,
+        type: input.status,
+        message: input.message || `Changement de statut : ${STATUS_LABELS[input.status]}`,
+      })
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "REQUEST_STATUS_CHANGED",
+          entityType: "request",
+          entityId: input.id,
+          details: { reference: req.reference, from: req.status, to: input.status },
+        },
+        tx
+      )
+
+      const [client] = await tx
+        .select({ email: user.email, name: user.name, documentTypeName: documentType.name })
+        .from(user)
+        .innerJoin(documentType, eq(documentType.id, req.documentTypeId))
+        .where(eq(user.id, req.userId))
+        .limit(1)
+      return client ? { ...client, reference: req.reference } : null
     })
-    .where(eq(documentType.id, id))
 
-  revalidatePath("/admin/demarches")
-  revalidatePath(`/services/${input.slug}`)
-  revalidatePath("/dashboard/nouvelle-demande")
-  revalidatePath("/")
+    // E-mail après le commit : un échec d'envoi n'annule pas le changement de statut.
+    if (notification) {
+      await notifyRequestStatusChanged({
+        to: notification.email,
+        name: notification.name,
+        requestId: input.id,
+        reference: notification.reference,
+        documentTypeName: notification.documentTypeName,
+        status: input.status,
+        message: input.message,
+      })
+    }
+
+    revalidatePath(`/admin/demandes/${input.id}`)
+    revalidatePath("/admin")
+    revalidatePath("/dashboard")
+    revalidatePath(`/dashboard/demandes/${input.id}`)
+    return undefined
+  })
 }
 
-// 11. Get fields for a document type
-export async function adminGetDocumentFields(documentTypeId: number) {
-  await requireAdmin()
+const assignSchema = z.object({
+  id: idSchema,
+  assignedToId: z.string().min(1).max(100).nullable(),
+})
 
-  return db
-    .select()
-    .from(documentField)
-    .where(eq(documentField.documentTypeId, documentTypeId))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
+export async function adminAssignRequest(id: number, assignedToId: string | null): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireStaff()
+    const input = assignSchema.parse({ id, assignedToId })
+
+    await db.transaction(async (tx) => {
+      const [req] = await tx.select().from(request).where(eq(request.id, input.id)).limit(1)
+      if (!req) throw new ActionError("Demande introuvable")
+      if (req.assignedTo === input.assignedToId) return
+
+      let assigneeName = "Non assigné"
+      if (input.assignedToId) {
+        const [assignee] = await tx
+          .select({ id: user.id, name: user.name, role: user.role })
+          .from(user)
+          .where(eq(user.id, input.assignedToId))
+          .limit(1)
+        if (!assignee || !isStaff(assignee.role)) throw new ActionError("Agent désigné introuvable")
+        assigneeName = assignee.name
+      }
+
+      await tx
+        .update(request)
+        .set({ assignedTo: input.assignedToId, updatedAt: new Date() })
+        .where(eq(request.id, input.id))
+
+      await tx.insert(requestEvent).values({
+        requestId: input.id,
+        actorId: me.id,
+        actorName: me.name,
+        type: "assigned",
+        message: input.assignedToId ? `Assignée à ${assigneeName}` : "Demande désassignée",
+      })
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "REQUEST_ASSIGNED",
+          entityType: "request",
+          entityId: input.id,
+          details: { reference: req.reference, from: req.assignedTo, to: input.assignedToId },
+        },
+        tx
+      )
+    })
+
+    revalidatePath(`/admin/demandes/${input.id}`)
+    revalidatePath("/admin")
+    revalidatePath("/dashboard")
+    return undefined
+  })
 }
 
-// 12. Save all fields for a document type (Admin only)
-// This completely replaces existing fields with the new list to keep it simple and robust.
+// ---------------------------------------------------------------------------
+// Utilisateurs
+// ---------------------------------------------------------------------------
+
+const updateRoleSchema = z.object({
+  userId: z.string().min(1).max(100),
+  newRole: z.enum(ROLES as [string, ...string[]], { error: "Rôle inconnu" }),
+})
+
+export async function adminUpdateUserRole(userId: string, newRole: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = updateRoleSchema.parse({ userId, newRole })
+
+    if (input.userId === me.id) throw new ActionError("Vous ne pouvez pas modifier votre propre rôle")
+
+    await db.transaction(async (tx) => {
+      const [target] = await tx
+        .select({ id: user.id, email: user.email, role: user.role })
+        .from(user)
+        .where(eq(user.id, input.userId))
+        .limit(1)
+      if (!target) throw new ActionError("Utilisateur introuvable")
+      if (target.role === input.newRole) return
+
+      await tx.update(user).set({ role: input.newRole, updatedAt: new Date() }).where(eq(user.id, input.userId))
+
+      // Un ancien membre du personnel ne garde pas ses demandes assignées.
+      if (!isStaff(input.newRole)) {
+        await tx
+          .update(request)
+          .set({ assignedTo: null, updatedAt: new Date() })
+          .where(eq(request.assignedTo, input.userId))
+      }
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "USER_ROLE_CHANGED",
+          entityType: "user",
+          entityId: input.userId,
+          details: { email: target.email, from: target.role, to: input.newRole },
+        },
+        tx
+      )
+    })
+
+    revalidatePath("/admin/utilisateurs")
+    revalidatePath("/admin")
+    return undefined
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Démarches
+// ---------------------------------------------------------------------------
+
+const documentTypeSchema = z.object({
+  name: z.string().trim().min(1, "Le nom est obligatoire").max(200, "Nom trop long"),
+  slug: z
+    .string()
+    .trim()
+    .max(100, "Slug trop long")
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Le slug ne doit contenir que des lettres minuscules, chiffres et tirets"),
+  description: z.string().trim().max(2000, "Description trop longue").optional(),
+  category: z.string().trim().max(100, "Catégorie trop longue").optional(),
+  price: z
+    .number({ error: "Prix invalide" })
+    .int("Le prix doit être un nombre entier (XOF)")
+    .min(0, "Le prix doit être positif ou nul")
+    .max(100_000_000, "Prix trop élevé"),
+  active: z.boolean(),
+})
+
+type DocumentTypeInput = z.input<typeof documentTypeSchema>
+
+export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Promise<ActionResult<{ id: number }>> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = documentTypeSchema.parse(rawInput)
+
+    const inserted = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: documentType.id })
+        .from(documentType)
+        .where(eq(documentType.slug, input.slug))
+        .limit(1)
+      if (existing) throw new ActionError(`Le slug "${input.slug}" est déjà utilisé par une autre démarche.`)
+
+      const [row] = await tx
+        .insert(documentType)
+        .values({
+          name: input.name,
+          slug: input.slug,
+          description: input.description || null,
+          category: input.category || null,
+          price: input.price,
+          active: input.active,
+          createdBy: me.id,
+        })
+        .returning({ id: documentType.id })
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "DOCUMENT_TYPE_CREATED",
+          entityType: "document_type",
+          entityId: row.id,
+          details: { slug: input.slug, price: input.price, active: input.active },
+        },
+        tx
+      )
+      return row
+    })
+
+    revalidatePath("/admin/demarches")
+    revalidatePath("/dashboard/nouvelle-demande")
+    revalidatePath("/")
+    return inserted
+  })
+}
+
+export async function adminUpdateDocumentType(id: number, rawInput: DocumentTypeInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const typeId = idSchema.parse(id)
+    const input = documentTypeSchema.parse(rawInput)
+
+    const previousSlug = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(documentType).where(eq(documentType.id, typeId)).limit(1)
+      if (!current) throw new ActionError("Démarche introuvable")
+
+      const [other] = await tx
+        .select({ id: documentType.id })
+        .from(documentType)
+        .where(and(eq(documentType.slug, input.slug), ne(documentType.id, typeId)))
+        .limit(1)
+      if (other) throw new ActionError(`Le slug "${input.slug}" est déjà utilisé par une autre démarche.`)
+
+      await tx
+        .update(documentType)
+        .set({
+          name: input.name,
+          slug: input.slug,
+          description: input.description || null,
+          category: input.category || null,
+          price: input.price,
+          active: input.active,
+          updatedAt: new Date(),
+        })
+        .where(eq(documentType.id, typeId))
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "DOCUMENT_TYPE_UPDATED",
+          entityType: "document_type",
+          entityId: typeId,
+          details: {
+            before: { slug: current.slug, price: current.price, active: current.active, name: current.name },
+            after: { slug: input.slug, price: input.price, active: input.active, name: input.name },
+          },
+        },
+        tx
+      )
+      return current.slug
+    })
+
+    revalidatePath("/admin/demarches")
+    revalidatePath(`/services/${previousSlug}`)
+    revalidatePath(`/services/${input.slug}`)
+    revalidatePath("/dashboard/nouvelle-demande")
+    revalidatePath("/")
+    return undefined
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Champs d'une démarche
+// ---------------------------------------------------------------------------
+
+const fieldSchema = z
+  .object({
+    id: idSchema.optional(),
+    label: z.string().trim().min(1, "Chaque champ doit avoir un libellé").max(200, "Libellé trop long"),
+    fieldKey: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9_-]{1,64}$/, "Clé technique invalide (lettres, chiffres, tirets, underscores ; 64 max)"),
+    fieldType: z.enum(FIELD_TYPE_VALUES, { error: "Type de champ inconnu" }),
+    required: z.boolean(),
+    options: z.array(z.string().trim().min(1).max(100, "Option trop longue")).max(50, "50 options maximum").optional(),
+    helpText: z.string().trim().max(500, "Texte d'aide trop long").optional(),
+    sortOrder: z.number().int().min(0).max(1000),
+  })
+  .superRefine((field, ctx) => {
+    if (field.fieldType === "select" && (!field.options || field.options.length === 0)) {
+      ctx.addIssue({ code: "custom", message: `La liste « ${field.label} » doit avoir au moins une option` })
+    }
+  })
+
+const saveFieldsSchema = z
+  .object({
+    documentTypeId: idSchema,
+    fields: z.array(fieldSchema).max(100, "100 champs maximum"),
+  })
+  .superRefine(({ fields }, ctx) => {
+    const keys = new Set<string>()
+    const ids = new Set<number>()
+    for (const f of fields) {
+      if (keys.has(f.fieldKey)) ctx.addIssue({ code: "custom", message: `La clé "${f.fieldKey}" est utilisée deux fois` })
+      keys.add(f.fieldKey)
+      if (f.id !== undefined) {
+        if (ids.has(f.id)) ctx.addIssue({ code: "custom", message: "Champ en double" })
+        ids.add(f.id)
+      }
+    }
+  })
+
+export type SaveFieldInput = z.input<typeof fieldSchema>
+
+/**
+ * Mise à jour différentielle : les champs existants gardent leur identifiant
+ * (les demandes déjà déposées gardent leurs libellés), les nouveaux sont créés,
+ * les champs retirés sont supprimés s'ils n'ont jamais servi, archivés sinon.
+ */
 export async function adminSaveDocumentFields(
   documentTypeId: number,
-  fields: {
-    label: string
-    fieldKey: string
-    fieldType: string
-    required: boolean
-    options?: string
-    helpText?: string
-    sortOrder: number
-  }[]
-) {
-  await requireAdmin()
+  fields: SaveFieldInput[]
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = saveFieldsSchema.parse({ documentTypeId, fields })
 
-  // Delete all old fields
-  await db.delete(documentField).where(eq(documentField.documentTypeId, documentTypeId))
+    await db.transaction(async (tx) => {
+      const [docType] = await tx
+        .select({ id: documentType.id })
+        .from(documentType)
+        .where(eq(documentType.id, input.documentTypeId))
+        .limit(1)
+      if (!docType) throw new ActionError("Démarche introuvable")
 
-  // Insert new ones
-  if (fields.length > 0) {
-    const rows = fields.map((f) => ({
-      documentTypeId,
-      label: f.label,
-      fieldKey: f.fieldKey,
-      fieldType: f.fieldType,
-      required: f.required,
-      options: f.options ?? null,
-      helpText: f.helpText ?? null,
-      sortOrder: f.sortOrder,
-    }))
+      const existing = await tx
+        .select({ id: documentField.id, fieldKey: documentField.fieldKey })
+        .from(documentField)
+        .where(and(eq(documentField.documentTypeId, input.documentTypeId), eq(documentField.archived, false)))
+      const existingIds = new Set(existing.map((f) => f.id))
 
-    await db.insert(documentField).values(rows)
-  }
+      for (const f of input.fields) {
+        if (f.id !== undefined && !existingIds.has(f.id)) throw new ActionError("Champ inconnu pour cette démarche")
+      }
 
-  revalidatePath("/admin/demarches")
-  revalidatePath("/dashboard/nouvelle-demande")
+      const keptIds = new Set(input.fields.flatMap((f) => (f.id !== undefined ? [f.id] : [])))
+      const removedIds = existing.filter((f) => !keptIds.has(f.id)).map((f) => f.id)
+
+      let archived: number[] = []
+      let deleted: number[] = []
+      if (removedIds.length > 0) {
+        const used = await tx
+          .selectDistinct({ fieldId: requestValue.fieldId })
+          .from(requestValue)
+          .where(inArray(requestValue.fieldId, removedIds))
+        const usedIds = new Set(used.map((u) => u.fieldId))
+        archived = removedIds.filter((id) => usedIds.has(id))
+        deleted = removedIds.filter((id) => !usedIds.has(id))
+
+        if (archived.length > 0) {
+          await tx
+            .update(documentField)
+            .set({ archived: true, updatedAt: new Date() })
+            .where(inArray(documentField.id, archived))
+        }
+        if (deleted.length > 0) {
+          await tx.delete(documentField).where(inArray(documentField.id, deleted))
+        }
+      }
+
+      const toRow = (f: (typeof input.fields)[number]) => ({
+        label: f.label,
+        fieldKey: f.fieldKey,
+        fieldType: f.fieldType,
+        required: f.required,
+        options: f.fieldType === "select" ? (f.options ?? []) : null,
+        helpText: f.helpText || null,
+        sortOrder: f.sortOrder,
+      })
+
+      const updates = input.fields.filter((f) => f.id !== undefined)
+      for (const f of updates) {
+        await tx
+          .update(documentField)
+          .set({ ...toRow(f), updatedAt: new Date() })
+          .where(and(eq(documentField.id, f.id!), eq(documentField.documentTypeId, input.documentTypeId)))
+      }
+
+      const inserts = input.fields.filter((f) => f.id === undefined)
+      if (inserts.length > 0) {
+        await tx
+          .insert(documentField)
+          .values(inserts.map((f) => ({ ...toRow(f), documentTypeId: input.documentTypeId })))
+      }
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "DOCUMENT_FIELDS_UPDATED",
+          entityType: "document_type",
+          entityId: input.documentTypeId,
+          details: { updated: updates.length, created: inserts.length, archived, deleted },
+        },
+        tx
+      )
+    })
+
+    revalidatePath("/admin/demarches")
+    revalidatePath(`/admin/demarches/${input.documentTypeId}/champs`)
+    revalidatePath("/dashboard/nouvelle-demande")
+    return undefined
+  })
 }

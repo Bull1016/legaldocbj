@@ -20,7 +20,6 @@ export const metadata: Metadata = {
   title: 'LegalDoc BJ — Vos démarches juridiques simplifiées',
   description:
     "Plateforme de services juridiques : demandez et suivez vos documents officiels (casier judiciaire, certificat de nationalité, et plus) en toute sécurité.",
-  generator: 'v0.app',
   icons: {
     icon: '/compliant.svg',
     shortcut: '/compliant.svg',

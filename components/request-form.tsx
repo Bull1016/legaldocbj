@@ -15,8 +15,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { toast } from "sonner"
-import { uploadFile } from "@/app/actions/upload"
-import { createRequest } from "@/app/actions/requests"
+import { upload } from "@vercel/blob/client"
+import { createRequest, updateRequest } from "@/app/actions/requests"
+import { formatPrice } from "@/lib/status"
+import { useHydrated } from "@/lib/use-hydrated"
 
 export type FormField = {
   id: number
@@ -24,7 +26,7 @@ export type FormField = {
   fieldKey: string
   fieldType: string
   required: boolean
-  options: string | null
+  options: string[] | null
   helpText: string | null
 }
 
@@ -35,22 +37,48 @@ type FieldState = {
   uploading: boolean
 }
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+const NO_COMPANY = "__none__"
+const ACCEPTED_TYPES = ["application/pdf", "image/jpeg", "image/png"]
+
 export function RequestForm({
+  userId,
   documentTypeId,
+  requestId,
   fields,
   initialValues,
+  initialFiles,
+  price = 0,
+  needsPayment = price > 0,
+  companies = [],
 }: {
+  userId: string
   documentTypeId: number
+  /** Présent en modification (brouillon ou « Infos requises »). */
+  requestId?: number
   fields: FormField[]
   initialValues?: Record<string, string>
+  initialFiles?: Record<number, { fileUrl: string; fileName: string | null }>
+  price?: number
+  /** Faux si la demande est déjà payée (ex. « Infos requises »). */
+  needsPayment?: boolean
+  /** Entreprises du client, pour rattacher la demande (création uniquement). */
+  companies?: { id: number; name: string }[]
 }) {
+  const [companyId, setCompanyId] = useState<string>(NO_COMPANY)
   const router = useRouter()
+  const hydrated = useHydrated()
   const [submitting, setSubmitting] = useState(false)
   const [state, setState] = useState<Record<number, FieldState>>(() =>
     Object.fromEntries(
       fields.map((f) => [
         f.id,
-        { value: initialValues?.[f.fieldKey] ?? "", fileUrl: null, fileName: null, uploading: false },
+        {
+          value: initialValues?.[f.fieldKey] ?? "",
+          fileUrl: initialFiles?.[f.id]?.fileUrl ?? null,
+          fileName: initialFiles?.[f.id]?.fileName ?? null,
+          uploading: false,
+        },
       ]),
     ),
   )
@@ -61,12 +89,24 @@ export function RequestForm({
 
   async function handleFile(field: FormField, file: File | undefined) {
     if (!file) return
+    if (!ACCEPTED_TYPES.includes(file.type)) {
+      toast.error("Formats acceptés : PDF, JPEG ou PNG")
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error("Le fichier dépasse 10 Mo")
+      return
+    }
     update(field.id, { uploading: true })
     try {
-      const fd = new FormData()
-      fd.set("file", file)
-      const { url, name } = await uploadFile(fd)
-      update(field.id, { fileUrl: url, fileName: name, uploading: false })
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100)
+      const blob = await upload(`requests/${userId}/${crypto.randomUUID()}-${safeName}`, file, {
+        access: "private",
+        handleUploadUrl: "/api/uploads",
+        contentType: file.type,
+      })
+      const name = file.name
+      update(field.id, { fileUrl: blob.url, fileName: name, uploading: false })
       toast.success(`"${name}" ajouté`)
     } catch (err) {
       update(field.id, { uploading: false })
@@ -79,13 +119,35 @@ export function RequestForm({
     try {
       const values = fields.map((f) => ({
         fieldId: f.id,
-        fieldKey: f.fieldKey,
         value: state[f.id]?.value || null,
         fileUrl: state[f.id]?.fileUrl || null,
         fileName: state[f.id]?.fileName || null,
       }))
-      const { id } = await createRequest({ documentTypeId, values, submit })
-      toast.success(submit ? "Demande soumise" : "Brouillon enregistré")
+      const result = requestId
+        ? await updateRequest({ id: requestId, values, submit })
+        : await createRequest({
+            documentTypeId,
+            companyId: companyId === NO_COMPANY ? null : Number(companyId),
+            values,
+            submit,
+          })
+      if (!result.ok) {
+        toast.error(result.error)
+        setSubmitting(false)
+        return
+      }
+      const { id, paymentUrl, paymentError } = result.data
+      if (paymentUrl) {
+        toast.success("Redirection vers le paiement…")
+        // URL FedaPay absolue (ou page de simulation en local) : navigation complète.
+        window.location.assign(paymentUrl)
+        return
+      }
+      if (paymentError) {
+        toast.error(`Demande enregistrée, mais le paiement n'a pas pu démarrer : ${paymentError}`)
+      } else {
+        toast.success(submit ? "Demande soumise" : requestId ? "Modifications enregistrées" : "Brouillon enregistré")
+      }
       router.push(`/dashboard/demandes/${id}`)
       router.refresh()
     } catch (err) {
@@ -102,6 +164,29 @@ export function RequestForm({
       }}
       className="flex flex-col gap-5"
     >
+      {!requestId && companies.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="request-company">Entreprise concernée (facultatif)</Label>
+          <Select
+            items={[{ value: NO_COMPANY, label: "Aucune" }, ...companies.map((c) => ({ value: String(c.id), label: c.name }))]}
+            value={companyId}
+            onValueChange={(v) => v && setCompanyId(v)}
+          >
+            <SelectTrigger id="request-company">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_COMPANY}>Aucune</SelectItem>
+              {companies.map((c) => (
+                <SelectItem key={c.id} value={String(c.id)}>
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
       {fields.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Aucun champ à remplir pour cette démarche. Vous pouvez soumettre directement.
@@ -131,14 +216,11 @@ export function RequestForm({
                   <SelectValue placeholder="Sélectionnez…" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(field.options ? field.options.split(",") : []).map((opt) => {
-                    const val = opt.trim()
-                    return (
-                      <SelectItem key={val} value={val}>
-                        {val}
-                      </SelectItem>
-                    )
-                  })}
+                  {(field.options ?? []).map((opt) => (
+                    <SelectItem key={opt} value={opt}>
+                      {opt}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             ) : field.fieldType === "file" ? (
@@ -153,7 +235,10 @@ export function RequestForm({
                   )}
                   {fs.fileName ?? "Choisir un fichier"}
                   <input
+                    id={`field-${field.id}`}
                     type="file"
+                    accept={ACCEPTED_TYPES.join(",")}
+                    disabled={fs.uploading || !hydrated}
                     className="sr-only"
                     onChange={(e) => handleFile(field, e.target.files?.[0])}
                   />
@@ -175,10 +260,14 @@ export function RequestForm({
       })}
 
       <div className="mt-2 flex flex-wrap gap-3">
-        <Button type="submit" disabled={submitting}>
-          {submitting ? "Envoi…" : "Soumettre ma demande"}
+        <Button type="submit" disabled={submitting || !hydrated}>
+          {submitting
+            ? "Envoi…"
+            : needsPayment && price > 0
+              ? `Soumettre et payer ${formatPrice(price)}`
+              : "Soumettre ma demande"}
         </Button>
-        <Button type="button" variant="outline" disabled={submitting} onClick={() => handleSubmit(false)}>
+        <Button type="button" variant="outline" disabled={submitting || !hydrated} onClick={() => handleSubmit(false)}>
           Enregistrer le brouillon
         </Button>
       </div>

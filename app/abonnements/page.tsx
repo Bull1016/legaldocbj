@@ -7,55 +7,17 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Check, ShieldCheck, Zap, Building, Crown, Loader2 } from "lucide-react"
 import { createSubscriptionPaymentAction } from "@/app/actions/subscription"
+import { PLANS } from "@/lib/plans"
+import { formatPrice } from "@/lib/status"
 
-const PLANS = [
-  {
-    id: "starter",
-    name: "Pack Confort",
-    icon: ShieldCheck,
-    price: "15 000 FCFA",
-    period: "/ mois",
-    description: "Pour les petites entreprises et indépendants souhaitant sécuriser leur secrétariat juridique de base.",
-    features: [
-      "Secrétariat juridique annuel (Rédaction AGO/PV)",
-      "Accès illimité à la bibliothèque de modèles d'actes",
-      "1 consultation juridique par mois incluse",
-      "Rappels et suivi du calendrier des obligations fiscales",
-    ],
-    highlight: false,
-  },
-  {
-    id: "pro",
-    name: "Pack Sérénité Pro",
-    icon: Zap,
-    price: "35 000 FCFA",
-    period: "/ mois",
-    description: "L'accompagnement complet pour PME gérant leurs formalités et modifications récurrentes.",
-    features: [
-      "Tout le contenu du Pack Confort",
-      "Formalités de modifications illimitées (Gérant, adresse)",
-      "Consultations juridiques illimitées avec un juriste dédié",
-      "Diagnostic juridique et fiscal annuel offert",
-      "Support prioritaire sous 4h ouvrées",
-    ],
-    highlight: true,
-  },
-  {
-    id: "enterprise",
-    name: "Sur-Mesure / Corporate",
-    icon: Crown,
-    price: "Sur devis",
-    period: "",
-    description: "Solutions dédiées pour filiales, groupes de sociétés et structures à fort volume d'actes.",
-    features: [
-      "Secrétariat juridique multi-sociétés",
-      "Conformité APDP & protection des données",
-      "Audits juridiques approfondis",
-      "Juriste dédié sur site ou à distance",
-    ],
-    highlight: false,
-  },
-]
+const PLAN_ICONS = { starter: ShieldCheck, pro: Zap, enterprise: Crown } as const
+
+const DISPLAY_PLANS = PLANS.map((p) => ({
+  ...p,
+  icon: PLAN_ICONS[p.id],
+  priceLabel: p.price === null ? "Sur devis" : formatPrice(p.price),
+  period: p.price === null ? "" : "/ 30 jours",
+}))
 
 export default function AbonnementsSolutionsPage() {
   const router = useRouter()
@@ -85,7 +47,8 @@ export default function AbonnementsSolutionsPage() {
         setErrorMsg(res.error || "Impossible de démarrer le paiement d'abonnement.")
         return
       }
-      router.push(res.paymentUrl)
+      // URL FedaPay absolue : navigation externe.
+      window.location.assign(res.paymentUrl)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Une erreur est survenue lors de la souscription.")
     } finally {
@@ -112,7 +75,7 @@ export default function AbonnementsSolutionsPage() {
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {PLANS.map((p) => {
+          {DISPLAY_PLANS.map((p) => {
             const IconComp = p.icon
             return (
               <Card
@@ -135,7 +98,7 @@ export default function AbonnementsSolutionsPage() {
                     </div>
                     <CardTitle className="text-xl font-bold text-foreground">{p.name}</CardTitle>
                     <div className="mt-3 flex items-baseline gap-1">
-                      <span className="text-3xl font-black text-foreground">{p.price}</span>
+                      <span className="text-3xl font-black text-foreground">{p.priceLabel}</span>
                       <span className="text-xs font-medium text-muted-foreground">{p.period}</span>
                     </div>
                     <CardDescription className="text-xs text-muted-foreground mt-2 leading-relaxed">

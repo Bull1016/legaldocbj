@@ -1,6 +1,6 @@
 allowBuilds:
   esbuild: true
-  msw: true
 
 overrides:
-  hono: '4.12.25'
+  # Transitive via @vercel/blob > @vercel/oidc > @vercel/cli-config (GHSA-mrhx-c7xc-m3w5)
+  zod: '^4.6.6'

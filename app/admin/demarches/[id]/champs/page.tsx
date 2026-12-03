@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation"
-import { requireAdmin } from "@/app/actions/admin"
+import { getAdminPageUser } from "@/lib/authz"
 import { db } from "@/lib/db"
 import { documentType } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
-import { adminGetDocumentFields } from "@/app/actions/admin"
+import { adminGetDocumentFields } from "@/lib/admin-queries"
 import { DemarcheFieldsEditor } from "@/components/demarche-fields-editor"
 
 export const dynamic = "force-dynamic"
@@ -13,7 +13,7 @@ export default async function DemarcheFieldsPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  await requireAdmin()
+  await getAdminPageUser()
 
   const { id } = await params
   const typeId = Number(id)

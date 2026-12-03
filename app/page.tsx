@@ -33,11 +33,11 @@ export default async function HomePage() {
                 soumettez vos informations et suivez l&apos;avancement en temps réel.
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
-                <Button asChild size="lg">
-                  <Link href="/sign-up">Créer mon compte</Link>
+                <Button size="lg" nativeButton={false} render={<Link href="/sign-up" />}>
+                  Créer mon compte
                 </Button>
-                <Button asChild size="lg" variant="outline">
-                  <Link href="#services">Voir les démarches</Link>
+                <Button size="lg" variant="outline" nativeButton={false} render={<Link href="#services" />}>
+                  Voir les démarches
                 </Button>
               </div>
               <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
@@ -53,10 +53,11 @@ export default async function HomePage() {
             <div className="relative">
               <div className="overflow-hidden rounded-2xl border border-border shadow-sm">
                 <Image
-                  src="/hero-legal.png"
+                  src="/hero-legal.webp"
                   alt="Bureau de services juridiques avec documents officiels organisés"
                   width={720}
                   height={560}
+                  sizes="(min-width: 1024px) 560px, 100vw"
                   className="h-full w-full object-cover"
                   priority
                 />

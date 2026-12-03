@@ -7,6 +7,9 @@ import {
   integer,
   index,
   uniqueIndex,
+  check,
+  jsonb,
+  bigint,
 } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
@@ -14,18 +17,22 @@ import { sql } from "drizzle-orm"
 // Better Auth tables (column names must stay camelCase to match Better Auth)
 // ---------------------------------------------------------------------------
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("emailVerified").notNull().default(false),
-  image: text("image"),
-  role: text("role").notNull().default("client"),
-  twoFactorEnabled: boolean("twoFactorEnabled").notNull().default(false),
-  twoFactorSecret: text("twoFactorSecret"),
-  createdAt: timestamp("createdAt").notNull().defaultNow(),
-  updatedAt: timestamp("updatedAt").notNull().defaultNow(),
-})
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("emailVerified").notNull().default(false),
+    image: text("image"),
+    role: text("role").notNull().default("client"),
+    twoFactorEnabled: boolean("twoFactorEnabled").notNull().default(false),
+    twoFactorSecret: text("twoFactorSecret"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [check("user_role_check", sql`${table.role} in ('admin', 'agent', 'client')`)]
+)
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
@@ -67,6 +74,14 @@ export const verification = pgTable("verification", {
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 })
 
+// Better Auth rate limiting (rateLimit.storage = "database", efficace en serverless).
+export const rateLimit = pgTable("rateLimit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("lastRequest", { mode: "number" }).notNull(),
+})
+
 export const twoFactor = pgTable(
   "twoFactor",
   {
@@ -91,7 +106,9 @@ export const twoFactor = pgTable(
 // ---------------------------------------------------------------------------
 
 // A document type = a "démarche" the platform offers (e.g. Casier judiciaire, Création SARL...).
-export const documentType = pgTable("document_type", {
+export const documentType = pgTable(
+  "document_type",
+  {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
@@ -103,67 +120,121 @@ export const documentType = pgTable("document_type", {
   createdBy: text("createdBy").notNull(),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
-})
+  },
+  (table) => [check("document_type_price_check", sql`${table.price} >= 0`)]
+)
 
 // Fields the admin/agent defines for a given document type.
-export const documentField = pgTable("document_field", {
-  id: serial("id").primaryKey(),
-  documentTypeId: integer("documentTypeId").notNull(),
-  label: text("label").notNull(),
-  fieldKey: text("fieldKey").notNull(),
-  fieldType: text("fieldType").notNull().default("text"),
-  required: boolean("required").notNull().default(true),
-  options: text("options"), // JSON string for select options
-  helpText: text("helpText"),
-  sortOrder: integer("sortOrder").notNull().default(0),
-  createdAt: timestamp("createdAt").notNull().defaultNow(),
-})
+// Un champ déjà utilisé par des demandes n'est jamais supprimé : il est archivé
+// pour que l'historique garde son libellé.
+export const documentField = pgTable(
+  "document_field",
+  {
+    id: serial("id").primaryKey(),
+    documentTypeId: integer("documentTypeId")
+      .notNull()
+      .references(() => documentType.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    fieldKey: text("fieldKey").notNull(),
+    fieldType: text("fieldType").notNull().default("text"),
+    required: boolean("required").notNull().default(true),
+    options: jsonb("options").$type<string[]>(), // options d'une liste déroulante
+    helpText: text("helpText"),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("document_field_document_type_id_idx").on(table.documentTypeId),
+    uniqueIndex("document_field_active_key_idx")
+      .on(table.documentTypeId, table.fieldKey)
+      .where(sql`${table.archived} = false`),
+    check(
+      "document_field_type_check",
+      sql`${table.fieldType} in ('text', 'textarea', 'date', 'number', 'select', 'file')`
+    ),
+  ]
+)
 
 // A request created by a client for a given document type.
-export const request = pgTable("request", {
-  id: serial("id").primaryKey(),
-  reference: text("reference").notNull().unique(),
-  userId: text("userId").notNull(),
-  documentTypeId: integer("documentTypeId").notNull(),
-  companyId: integer("companyId"),
-  status: text("status").notNull().default("draft"),
-  paymentStatus: text("paymentStatus").notNull().default("unpaid"), // unpaid | pending | paid
-  assignedTo: text("assignedTo"),
-  notes: text("notes"),
-  legalHold: boolean("legalHold").notNull().default(false),
-  createdAt: timestamp("createdAt").notNull().defaultNow(),
-  updatedAt: timestamp("updatedAt").notNull().defaultNow(),
-})
+export const request = pgTable(
+  "request",
+  {
+    id: serial("id").primaryKey(),
+    reference: text("reference").notNull().unique(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id),
+    documentTypeId: integer("documentTypeId")
+      .notNull()
+      .references(() => documentType.id),
+    companyId: integer("companyId").references(() => company.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("draft"),
+    paymentStatus: text("paymentStatus").notNull().default("unpaid"), // unpaid | pending | paid
+    assignedTo: text("assignedTo").references(() => user.id, { onDelete: "set null" }),
+    notes: text("notes"),
+    legalHold: boolean("legalHold").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("request_user_id_idx").on(table.userId),
+    index("request_status_idx").on(table.status),
+    index("request_assigned_to_idx").on(table.assignedTo),
+    check(
+      "request_status_check",
+      sql`${table.status} in ('draft', 'submitted', 'in_review', 'need_info', 'completed', 'rejected')`
+    ),
+    check("request_payment_status_check", sql`${table.paymentStatus} in ('unpaid', 'pending', 'paid')`),
+  ]
+)
 
 // Submitted values for each field of a request (text or file).
-export const requestValue = pgTable("request_value", {
-  id: serial("id").primaryKey(),
-  requestId: integer("requestId").notNull(),
-  fieldId: integer("fieldId").notNull(),
-  fieldKey: text("fieldKey").notNull(),
-  value: text("value"),
-  fileUrl: text("fileUrl"),
-  fileName: text("fileName"),
-  createdAt: timestamp("createdAt").notNull().defaultNow(),
-})
+// fieldId n'a pas de clé étrangère : des valeurs historiques pointent vers des
+// champs supprimés avant l'archivage (audit B5).
+export const requestValue = pgTable(
+  "request_value",
+  {
+    id: serial("id").primaryKey(),
+    requestId: integer("requestId")
+      .notNull()
+      .references(() => request.id, { onDelete: "cascade" }),
+    fieldId: integer("fieldId").notNull(),
+    fieldKey: text("fieldKey").notNull(),
+    value: text("value"),
+    fileUrl: text("fileUrl"),
+    fileName: text("fileName"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => [index("request_value_request_id_idx").on(table.requestId)]
+)
 
 // Activity log / status history for a request.
-export const requestEvent = pgTable("request_event", {
-  id: serial("id").primaryKey(),
-  requestId: integer("requestId").notNull(),
-  actorId: text("actorId").notNull(),
-  actorName: text("actorName"),
-  type: text("type").notNull(),
-  message: text("message"),
-  createdAt: timestamp("createdAt").notNull().defaultNow(),
-})
+export const requestEvent = pgTable(
+  "request_event",
+  {
+    id: serial("id").primaryKey(),
+    requestId: integer("requestId")
+      .notNull()
+      .references(() => request.id, { onDelete: "cascade" }),
+    actorId: text("actorId").notNull(),
+    actorName: text("actorName"),
+    type: text("type").notNull(),
+    message: text("message"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => [index("request_event_request_id_idx").on(table.requestId)]
+)
 
 // Companies registered or managed on the platform.
 export const company = pgTable(
   "company",
   {
     id: serial("id").primaryKey(),
-    userId: text("userId").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id),
     name: text("name").notNull(),
     legalForm: text("legalForm").notNull(), // SARL, SUARL, SAS, Établissement, SA, GIE
     rccm: text("rccm"),
@@ -187,9 +258,11 @@ export const payment = pgTable(
   {
     id: serial("id").primaryKey(),
     reference: text("reference").notNull().unique(),
-    userId: text("userId").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id),
     requestId: integer("requestId").references(() => request.id, { onDelete: "set null" }),
-    subscriptionId: integer("subscriptionId"),
+    subscriptionId: integer("subscriptionId").references(() => subscription.id, { onDelete: "set null" }),
     amount: integer("amount").notNull(), // in XOF
     currency: text("currency").notNull().default("XOF"),
     provider: text("provider").notNull().default("fedapay"),
@@ -204,6 +277,10 @@ export const payment = pgTable(
   (table) => [
     index("payment_user_id_idx").on(table.userId),
     index("payment_transaction_id_idx").on(table.transactionId),
+    index("payment_subscription_id_idx").on(table.subscriptionId),
+    index("payment_request_id_idx").on(table.requestId),
+    check("payment_status_check", sql`${table.status} in ('pending', 'approved', 'declined', 'canceled')`),
+    check("payment_amount_check", sql`${table.amount} >= 0`),
   ]
 )
 
@@ -224,36 +301,57 @@ export const auditLog = pgTable(
   },
   (table) => [
     index("audit_log_entity_idx").on(table.entityType, table.entityId),
+    index("audit_log_created_at_idx").on(table.createdAt),
+    index("audit_log_action_idx").on(table.action),
   ]
 )
 
 // Legal document templates (statuts, contrats, PV)
-export const legalTemplate = pgTable("legal_template", {
-  id: serial("id").primaryKey(),
-  title: text("title").notNull(),
-  category: text("category").notNull(), // "Statuts", "Contrats", "Procès-verbaux", "Conformité"
-  description: text("description"),
-  fields: text("fields"), // JSON string defining form fields for the template
-  content: text("content").notNull(), // Markdown / template text with placeholders {{field}}
-  isFree: boolean("isFree").notNull().default(true),
-  price: integer("price").notNull().default(0),
-  createdAt: timestamp("createdAt").notNull().defaultNow(),
-  updatedAt: timestamp("updatedAt").notNull().defaultNow(),
-})
+export type TemplateField = { key: string; label: string; placeholder?: string }
+
+export const legalTemplate = pgTable(
+  "legal_template",
+  {
+    id: serial("id").primaryKey(),
+    title: text("title").notNull(),
+    category: text("category").notNull(), // "Statuts", "Contrats", "Procès-verbaux", "Conformité"
+    description: text("description"),
+    fields: jsonb("fields").$type<TemplateField[]>(), // champs à remplir ; {{key}} dans content
+    content: text("content").notNull(), // texte brut avec marqueurs {{key}} et {{date}}
+    isFree: boolean("isFree").notNull().default(true),
+    price: integer("price").notNull().default(0),
+    published: boolean("published").notNull().default(true),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [check("legal_template_price_check", sql`${table.price} >= 0`)]
+)
 
 // Legal advice & consultation tickets
-export const legalAdvice = pgTable("legal_advice", {
+export const legalAdvice = pgTable(
+  "legal_advice",
+  {
   id: serial("id").primaryKey(),
-  userId: text("userId").notNull(),
+  userId: text("userId")
+    .notNull()
+    .references(() => user.id),
   subject: text("subject").notNull(),
   category: text("category").notNull().default("Question Juridique"),
   description: text("description").notNull(),
   status: text("status").notNull().default("pending"), // pending | assigned | answered | closed
-  assignedAgentId: text("assignedAgentId"),
+  assignedAgentId: text("assignedAgentId").references(() => user.id, { onDelete: "set null" }),
   response: text("response"),
+  answeredBy: text("answeredBy").references(() => user.id, { onDelete: "set null" }),
+  answeredAt: timestamp("answeredAt"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
-})
+  },
+  (table) => [
+    index("legal_advice_user_id_idx").on(table.userId),
+    index("legal_advice_status_idx").on(table.status),
+    check("legal_advice_status_check", sql`${table.status} in ('pending', 'assigned', 'answered', 'closed')`),
+  ]
+)
 
 // Corporate & Legal obligations calendar/tracking
 export const obligation = pgTable(
@@ -267,11 +365,16 @@ export const obligation = pgTable(
     description: text("description"),
     dueDate: timestamp("dueDate").notNull(),
     category: text("category").notNull().default("Fiscale"), // Fiscale | Sociale | Juridique
-    status: text("status").notNull().default("pending"), // pending | completed | overdue
+    // pending | completed ; « en retard » se déduit de dueDate.
+    status: text("status").notNull().default("pending"),
+    completedAt: timestamp("completedAt"),
+    reminderSentAt: timestamp("reminderSentAt"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => [
     index("obligation_company_id_idx").on(table.companyId),
+    index("obligation_due_date_idx").on(table.dueDate),
   ]
 )
 
@@ -283,12 +386,17 @@ export const subscription = pgTable(
     companyId: integer("companyId")
       .notNull()
       .references(() => company.id, { onDelete: "cascade" }),
-    userId: text("userId").notNull(),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id),
     plan: text("plan").notNull(), // "starter" | "pro" | "enterprise"
-    status: text("status").notNull().default("active"), // pending | active | canceled | expired
+    status: text("status").notNull().default("pending"), // pending | active | canceled | expired
     price: integer("price").notNull().default(0), // XOF per month
     startDate: timestamp("startDate").notNull().defaultNow(),
     endDate: timestamp("endDate"),
+    // Résiliation : l'abonnement reste actif jusqu'à endDate puis passe en canceled.
+    canceledAt: timestamp("canceledAt"),
+    reminderSentAt: timestamp("reminderSentAt"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
   (table) => [
@@ -296,6 +404,8 @@ export const subscription = pgTable(
     uniqueIndex("subscription_one_pending_per_company_idx")
       .on(table.companyId)
       .where(sql`${table.status} = 'pending'`),
+    check("subscription_status_check", sql`${table.status} in ('pending', 'active', 'canceled', 'expired')`),
+    check("subscription_price_check", sql`${table.price} >= 0`),
   ]
 )
 

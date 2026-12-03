@@ -3,12 +3,12 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
-import type { LucideIcon } from "lucide-react"
 
 type NavItem = {
   href: string
   label: string
-  icon: LucideIcon
+  /** Icône déjà rendue : un composant (fonction) ne peut pas traverser la frontière serveur → client. */
+  icon: React.ReactNode
 }
 
 export function AdminNav({ items }: { items: NavItem[] }) {
@@ -36,7 +36,7 @@ export function AdminNav({ items }: { items: NavItem[] }) {
             )}
             aria-current={active ? "page" : undefined}
           >
-            <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {item.icon}
             {item.label}
           </Link>
         )
@@ -68,7 +68,7 @@ export function AdminNavMobile({ items }: { items: NavItem[] }) {
             )}
             aria-current={active ? "page" : undefined}
           >
-            <item.icon className="h-4 w-4" aria-hidden="true" />
+            {item.icon}
             {item.label}
           </Link>
         )

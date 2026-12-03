@@ -1,3 +1,5 @@
+import { logger } from "@/lib/logger"
+
 export interface EmailOptions {
   to: string
   subject: string
@@ -30,7 +32,7 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
 
       if (!response.ok) {
         const errText = await response.text()
-        console.error("Resend API error status:", response.status)
+        logger.error("Resend a refusé l'e-mail", { status: response.status, subject })
         return { success: false, error: errText }
       } else {
         if (process.env.NODE_ENV === "development") {
@@ -42,7 +44,7 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
       }
     } catch (error) {
       clearTimeout(timeoutId)
-      console.error("Failed to send email via Resend:", error)
+      logger.error("Envoi via Resend impossible", { subject, error })
       return { success: false, error: String(error) }
     }
   }
@@ -53,7 +55,11 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
     console.log(`[NOTIFICATION E-MAIL (Simulé / Log)]`)
     console.log(`À: ${to}`)
     console.log(`Sujet: ${subject}`)
-    console.log(`Contenu: ${html.replace(/<[^>]+>/g, " ").slice(0, 300)}...`)
+    console.log(`Contenu: ${html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 300)}...`)
+    // Liens complets (vérification d'e-mail, réinitialisation) pour pouvoir tester en local.
+    for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
+      console.log(`Lien: ${href.replace(/&amp;/g, "&")}`)
+    }
     console.log("==========================================")
   } else {
     console.log(`[NOTIFICATION E-MAIL (Simulé)] Subject: ${subject}`)

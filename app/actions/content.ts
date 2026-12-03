@@ -1,0 +1,172 @@
+"use server"
+
+import { and, eq, ne } from "drizzle-orm"
+import { revalidatePath } from "next/cache"
+import { z } from "zod"
+import { db } from "@/lib/db"
+import { legalTemplate, resourceArticle } from "@/lib/db/schema"
+import { ActionError, runAction } from "@/lib/actions"
+import type { ActionResult } from "@/lib/action-result"
+import { createAuditLog } from "@/lib/audit"
+import { requireAdmin } from "@/lib/authz"
+
+// Back-office des contenus : modèles d'actes et articles (admin uniquement).
+
+const templateSchema = z
+  .object({
+    id: z.number().int().positive().optional(),
+    title: z.string().trim().min(1, "Le titre est obligatoire").max(200),
+    category: z.string().trim().min(1, "La catégorie est obligatoire").max(100),
+    description: z.string().trim().max(1000).optional(),
+    fields: z
+      .array(
+        z.object({
+          key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,40}$/, "Clé de champ invalide (lettres, chiffres, _)"),
+          label: z.string().trim().min(1).max(200),
+          placeholder: z.string().trim().max(200).optional(),
+        })
+      )
+      .max(30, "30 champs maximum"),
+    content: z.string().trim().min(1, "Le texte du modèle est obligatoire").max(50000),
+    isFree: z.boolean(),
+    price: z.number().int().min(0).max(10_000_000),
+    published: z.boolean(),
+  })
+  .superRefine((t, ctx) => {
+    const keys = new Set<string>()
+    for (const f of t.fields) {
+      if (keys.has(f.key)) ctx.addIssue({ code: "custom", message: `La clé « ${f.key} » est utilisée deux fois` })
+      if (f.key === "date") ctx.addIssue({ code: "custom", message: "« date » est réservé (date du jour)" })
+      keys.add(f.key)
+    }
+  })
+
+export type TemplateInput = z.input<typeof templateSchema>
+
+export async function saveLegalTemplateAction(raw: TemplateInput): Promise<ActionResult<{ id: number }>> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = templateSchema.parse(raw)
+    const values = {
+      title: input.title,
+      category: input.category,
+      description: input.description || null,
+      fields: input.fields.map((f) => ({ key: f.key, label: f.label, ...(f.placeholder ? { placeholder: f.placeholder } : {}) })),
+      content: input.content,
+      isFree: input.isFree,
+      price: input.isFree ? 0 : input.price,
+      published: input.published,
+    }
+
+    const id = await db.transaction(async (tx) => {
+      let savedId: number
+      if (input.id) {
+        const [updated] = await tx
+          .update(legalTemplate)
+          .set({ ...values, updatedAt: new Date() })
+          .where(eq(legalTemplate.id, input.id))
+          .returning({ id: legalTemplate.id })
+        if (!updated) throw new ActionError("Modèle introuvable")
+        savedId = updated.id
+      } else {
+        const [created] = await tx.insert(legalTemplate).values(values).returning({ id: legalTemplate.id })
+        savedId = created.id
+      }
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "LEGAL_TEMPLATE_SAVED",
+          entityType: "legal_template",
+          entityId: savedId,
+          details: { created: !input.id, published: input.published, isFree: input.isFree },
+        },
+        tx
+      )
+      return savedId
+    })
+
+    revalidatePath("/modeles-juridiques")
+    revalidatePath("/admin/modeles")
+    return { id }
+  })
+}
+
+const articleSchema = z.object({
+  id: z.number().int().positive().optional(),
+  title: z.string().trim().min(1, "Le titre est obligatoire").max(200),
+  slug: z
+    .string()
+    .trim()
+    .max(150)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug invalide (lettres minuscules, chiffres et tirets)"),
+  category: z.string().trim().min(1, "La catégorie est obligatoire").max(100),
+  summary: z.string().trim().max(500).optional(),
+  content: z.string().trim().min(1, "Le contenu est obligatoire").max(100000),
+  published: z.boolean(),
+})
+
+export type ArticleInput = z.input<typeof articleSchema>
+
+export async function saveResourceArticleAction(raw: ArticleInput): Promise<ActionResult<{ id: number }>> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = articleSchema.parse(raw)
+
+    const result = await db.transaction(async (tx) => {
+      const [conflict] = await tx
+        .select({ id: resourceArticle.id })
+        .from(resourceArticle)
+        .where(
+          input.id
+            ? and(eq(resourceArticle.slug, input.slug), ne(resourceArticle.id, input.id))
+            : eq(resourceArticle.slug, input.slug)
+        )
+        .limit(1)
+      if (conflict) throw new ActionError(`Le slug « ${input.slug} » est déjà utilisé`)
+
+      const values = {
+        title: input.title,
+        slug: input.slug,
+        category: input.category,
+        summary: input.summary || null,
+        content: input.content,
+        published: input.published,
+      }
+      let saved: { id: number; previousSlug?: string }
+      if (input.id) {
+        const [previous] = await tx
+          .select({ slug: resourceArticle.slug })
+          .from(resourceArticle)
+          .where(eq(resourceArticle.id, input.id))
+          .limit(1)
+        if (!previous) throw new ActionError("Article introuvable")
+        await tx.update(resourceArticle).set({ ...values, updatedAt: new Date() }).where(eq(resourceArticle.id, input.id))
+        saved = { id: input.id, previousSlug: previous.slug }
+      } else {
+        const [created] = await tx.insert(resourceArticle).values(values).returning({ id: resourceArticle.id })
+        saved = { id: created.id }
+      }
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "RESOURCE_ARTICLE_SAVED",
+          entityType: "resource_article",
+          entityId: saved.id,
+          details: { slug: input.slug, published: input.published, created: !input.id },
+        },
+        tx
+      )
+      return saved
+    })
+
+    revalidatePath("/ressources")
+    revalidatePath(`/ressources/${input.slug}`)
+    if (result.previousSlug) revalidatePath(`/ressources/${result.previousSlug}`)
+    revalidatePath("/admin/articles")
+    return { id: result.id }
+  })
+}

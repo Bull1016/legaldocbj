@@ -1,10 +1,11 @@
+import { getStaffPageUser } from "@/lib/authz"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft, FileText, Download, User, Mail, Calendar, HelpCircle } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/status-badge"
-import { adminGetRequestDetail, adminGetDocumentFields } from "@/app/actions/admin"
+import { adminGetRequestDetail, staffGetDocumentFields } from "@/lib/admin-queries"
 import { RequestAdminControls } from "@/components/request-admin-controls"
 
 export const dynamic = "force-dynamic"
@@ -14,6 +15,7 @@ export default async function AdminRequestDetailPage({
 }: {
   params: Promise<{ id: string }>
 }) {
+  await getStaffPageUser()
   const { id } = await params
   const requestId = Number(id)
   if (Number.isNaN(requestId)) notFound()
@@ -22,7 +24,7 @@ export default async function AdminRequestDetailPage({
   if (!detail) notFound()
 
   const { request: req, documentType, client, values, events, assignees } = detail
-  const fields = await adminGetDocumentFields(req.documentTypeId)
+  const fields = await staffGetDocumentFields(req.documentTypeId)
 
   const getFieldLabel = (fieldId: number, key: string) =>
     fields.find((f) => f.id === fieldId)?.label ?? key
@@ -42,14 +44,25 @@ export default async function AdminRequestDetailPage({
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Détails de la demande
             </span>
-            <h2 className="font-serif text-2xl font-bold text-slate-900 mt-1">
+            <h2 className="font-serif text-2xl font-bold text-foreground mt-1">
               {documentType?.name ?? "Démarche"}
             </h2>
             <p className="text-sm text-muted-foreground font-mono mt-1">
               Référence : {req.reference} · Créée le {new Date(req.createdAt).toLocaleDateString("fr-FR")} à {new Date(req.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
             </p>
           </div>
-          <StatusBadge status={req.status} />
+          <div className="flex items-center gap-2">
+            {(documentType?.price ?? 0) > 0 && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  req.paymentStatus === "paid" ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
+                }`}
+              >
+                {req.paymentStatus === "paid" ? "Payée" : req.paymentStatus === "pending" ? "Paiement en cours" : "Non payée"}
+              </span>
+            )}
+            <StatusBadge status={req.status} />
+          </div>
         </div>
       </div>
 
@@ -66,7 +79,7 @@ export default async function AdminRequestDetailPage({
               <div className="grid gap-4 sm:grid-cols-2 text-sm">
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Nom complet</p>
-                  <p className="font-medium text-slate-900 mt-0.5">{client.name}</p>
+                  <p className="font-medium text-foreground mt-0.5">{client.name}</p>
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Adresse e-mail</p>
@@ -76,11 +89,11 @@ export default async function AdminRequestDetailPage({
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Rôle utilisateur</p>
-                  <p className="capitalize text-slate-900 mt-0.5">{client.role}</p>
+                  <p className="capitalize text-foreground mt-0.5">{client.role}</p>
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Inscrit le</p>
-                  <p className="text-slate-900 mt-0.5">{new Date(client.createdAt).toLocaleDateString("fr-FR")}</p>
+                  <p className="text-foreground mt-0.5">{new Date(client.createdAt).toLocaleDateString("fr-FR")}</p>
                 </div>
               </div>
             ) : (
@@ -100,10 +113,10 @@ export default async function AdminRequestDetailPage({
               <dl className="space-y-4">
                 {values.map((v) => (
                   <div key={v.id} className="flex flex-col gap-1 border-b pb-3 last:border-b-0 last:pb-0">
-                    <dt className="text-sm font-semibold text-slate-700">
+                    <dt className="text-sm font-semibold text-foreground">
                       {getFieldLabel(v.fieldId, v.fieldKey)}
                     </dt>
-                    <dd className="text-sm text-slate-900 mt-1">
+                    <dd className="text-sm text-foreground mt-1">
                       {v.fileUrl ? (
                         <a
                           href={`/api/documents/${v.id}`}
@@ -116,7 +129,7 @@ export default async function AdminRequestDetailPage({
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         </a>
                       ) : (
-                        <span className="bg-slate-50 px-3 py-2 rounded border border-slate-100 block whitespace-pre-wrap">
+                        <span className="bg-muted/50 px-3 py-2 rounded border border-border block whitespace-pre-wrap">
                           {v.value ?? "—"}
                         </span>
                       )}
@@ -147,14 +160,14 @@ export default async function AdminRequestDetailPage({
             {events.length === 0 ? (
               <p className="text-xs text-muted-foreground">Aucun événement enregistré.</p>
             ) : (
-              <ol className="relative border-l border-slate-200 ml-2 space-y-4">
+              <ol className="relative border-l border-border ml-2 space-y-4">
                 {events.map((e) => (
                   <li key={e.id} className="mb-4 ml-4">
                     <div className="absolute w-2.5 h-2.5 bg-primary rounded-full -left-[5.5px] mt-1.5 border border-white" />
                     <time className="mb-1 text-[10px] font-normal leading-none text-muted-foreground block">
                       {new Date(e.createdAt).toLocaleString("fr-FR")}
                     </time>
-                    <p className="text-sm font-semibold text-slate-900">
+                    <p className="text-sm font-semibold text-foreground">
                       {e.message ?? e.type}
                     </p>
                     {e.actorName && (

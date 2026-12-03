@@ -111,7 +111,7 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
     setLoading(true)
     try {
       if (editingId) {
-        await adminUpdateDocumentType(editingId, {
+        const result = await adminUpdateDocumentType(editingId, {
           name,
           slug,
           description,
@@ -119,9 +119,13 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
           price: priceValue,
           active,
         })
+        if (!result.ok) {
+          toast.error(result.error)
+          return
+        }
         toast.success("Démarche mise à jour !")
       } else {
-        await adminCreateDocumentType({
+        const result = await adminCreateDocumentType({
           name,
           slug,
           description,
@@ -129,6 +133,10 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
           price: priceValue,
           active,
         })
+        if (!result.ok) {
+          toast.error(result.error)
+          return
+        }
         toast.success("Démarche créée avec succès !")
       }
       closeForm()
@@ -255,7 +263,7 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
       <Card className="overflow-hidden">
         {demarches.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-12 text-center text-muted-foreground">
-            <FileText className="h-12 w-12 mb-3 text-slate-300" />
+            <FileText className="h-12 w-12 mb-3 text-muted-foreground/40" />
             <p className="text-base font-semibold">Aucune démarche enregistrée</p>
             <p className="text-sm mt-1">Créez votre première démarche pour démarrer.</p>
           </div>
@@ -288,13 +296,13 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
                   <TableCell className="font-medium text-foreground">
                     {formatPrice(item.price)}
                   </TableCell>
-                  <TableCell className="text-sm text-slate-600">
+                  <TableCell className="text-sm text-muted-foreground">
                     {item.fieldCount === 0 ? (
-                      <span className="text-amber-600 font-medium inline-flex items-center gap-1">
+                      <span className="text-warning font-medium inline-flex items-center gap-1">
                         <AlertCircle className="h-3.5 w-3.5" /> Aucun champ
                       </span>
                     ) : (
-                      <span className="text-slate-900 font-medium">
+                      <span className="text-foreground font-medium">
                         {item.fieldCount} {item.fieldCount > 1 ? "champs configurés" : "champ configuré"}
                       </span>
                     )}
@@ -321,15 +329,14 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
                         <Edit2 className="h-3.5 w-3.5" /> Modifier
                       </Button>
                       <Button
-                        render={
-                          <Link href={`/admin/demarches/${item.id}/champs`}>
-                            <Sliders className="h-3.5 w-3.5" /> Configurer les champs
-                          </Link>
-                        }
+                        nativeButton={false}
+                        render={<Link href={`/admin/demarches/${item.id}/champs`} />}
                         size="sm"
                         variant="outline"
                         className="gap-1.5 h-8 text-xs"
-                      />
+                      >
+                        <Sliders className="h-3.5 w-3.5" aria-hidden="true" /> Configurer les champs
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>

@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { SiteHeader } from "@/components/site-header"
@@ -160,9 +161,14 @@ export default function ConseilJuridiquePage() {
                 <p className="text-muted-foreground text-sm max-w-md mx-auto">
                   Votre demande a bien été enregistrée dans votre compte. Nos juristes l&apos;examineront dans les meilleurs délais.
                 </p>
-                <Button onClick={() => setSubmitted(false)} variant="outline" className="mt-4">
-                  Poser une autre question
-                </Button>
+                <div className="mt-4 flex flex-wrap justify-center gap-3">
+                  <Button nativeButton={false} render={<Link href="/dashboard/conseils" />}>
+                    Suivre mes questions
+                  </Button>
+                  <Button onClick={() => setSubmitted(false)} variant="outline">
+                    Poser une autre question
+                  </Button>
+                </div>
               </Card>
             )}
           </div>

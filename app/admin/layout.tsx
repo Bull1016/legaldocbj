@@ -1,32 +1,28 @@
-import { redirect } from "next/navigation"
 import Link from "next/link"
-import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft } from "lucide-react"
-import { getSessionUser } from "@/lib/session"
-import { isStaff, isAdmin, ROLE_LABELS } from "@/lib/roles"
+import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft, ScrollText, MessagesSquare, FileSignature, Newspaper } from "lucide-react"
+import { isAdmin } from "@/lib/roles"
+import { getStaffPageUser } from "@/lib/authz"
 import { Logo } from "@/components/brand"
 import { UserMenu } from "@/components/user-menu"
 import { AdminNav, AdminNavMobile } from "@/components/admin-nav"
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const user = await getSessionUser()
-
-  if (!user) {
-    redirect("/sign-in?next=/admin")
-  }
-
-  if (!isStaff(user.role)) {
-    redirect("/dashboard")
-  }
+  // Connexion, rôle du personnel et 2FA obligatoire.
+  const user = await getStaffPageUser()
 
   const isUserAdmin = isAdmin(user.role)
 
   const adminNav = [
-    { href: "/admin", label: "Vue d'ensemble", icon: LayoutDashboard },
-    { href: "/admin/demandes", label: "Toutes les demandes", icon: FolderOpen },
+    { href: "/admin", label: "Vue d'ensemble", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { href: "/admin/demandes", label: "Toutes les demandes", icon: <FolderOpen className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { href: "/admin/conseils", label: "Conseils juridiques", icon: <MessagesSquare className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     ...(isUserAdmin
       ? [
-          { href: "/admin/utilisateurs", label: "Utilisateurs & Rôles", icon: Users },
-          { href: "/admin/demarches", label: "Gestion des démarches", icon: FileText },
+          { href: "/admin/utilisateurs", label: "Utilisateurs & Rôles", icon: <Users className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/demarches", label: "Gestion des démarches", icon: <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/modeles", label: "Modèles d'actes", icon: <FileSignature className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/articles", label: "Articles & guides", icon: <Newspaper className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/journal", label: "Journal d'audit", icon: <ScrollText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
         ]
       : []),
   ]

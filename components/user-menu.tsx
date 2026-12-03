@@ -1,6 +1,6 @@
 "use client"
 
-import { LogOut, User as UserIcon } from "lucide-react"
+import { LogOut, ShieldCheck, User as UserIcon } from "lucide-react"
 import { authClient } from "@/lib/auth-client"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -51,18 +51,13 @@ export function UserMenu({ user }: { user: SessionUser }) {
           <span className="truncate text-xs font-normal text-muted-foreground">{user.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          {isStaff(user.role) ? (
-            <Link href="/admin">
-              <UserIcon className="mr-2 h-4 w-4" aria-hidden="true" />
-              Back-office
-            </Link>
-          ) : (
-            <Link href="/dashboard">
-              <UserIcon className="mr-2 h-4 w-4" aria-hidden="true" />
-              Mon espace
-            </Link>
-          )}
+        <DropdownMenuItem render={<Link href={isStaff(user.role) ? "/admin" : "/dashboard"} />}>
+          <UserIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+          {isStaff(user.role) ? "Back-office" : "Mon espace"}
+        </DropdownMenuItem>
+        <DropdownMenuItem render={<Link href="/compte/securite" />}>
+          <ShieldCheck className="mr-2 h-4 w-4" aria-hidden="true" />
+          Sécurité du compte
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={handleSignOut} className="text-destructive focus:text-destructive cursor-pointer">

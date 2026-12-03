@@ -46,7 +46,7 @@ LegalDoc BJ est une application Next.js 16 (App Router) de démarches juridiques
 **Points faibles majeurs**
 
 - **Dépendances vulnérables** : Next.js 16.3.0 a 5 vulnérabilités **critiques** (RCE), better-auth 1.6.26 une critique (usurpation de compte). 142 vulnérabilités au total en production (8 critiques, 55 hautes).
-- **Les erreurs TypeScript sont masquées** au build (`ignoreBuildErrors: true`) ; `tsc` remonte 15 erreurs, toutes dues à un usage de `asChild` incompatible avec Base UI, ce qui produit du HTML invalide (`<a>` dans `<button>`).
+- **Les erreurs TypeScript sont masquées** au build (`ignoreBuildErrors: true`) ; `tsc` remonte 15 erreurs, toutes dues à un usage de `asChild` incompatible avec Base UI, ce qui produit du HTML invalide (`<a>` dans `<button>`). *(✅ corrigé en Phase 0.)*
 - **XSS stockée possible** via le téléversement de fichiers (aucune liste blanche de types MIME, fichiers servis en ligne sur le domaine de l'application).
 - **Téléversement cassé au-delà de 1 Mo** : les fichiers passent par une server action, dont la taille de corps est limitée à 1 Mo par défaut.
 - **Le paiement des démarches n'existe pas** : les démarches ont un prix affiché mais aucun parcours de paiement n'est branché ; seul l'abonnement crée une transaction.
@@ -147,7 +147,7 @@ legaldocbj/
 ├── drizzle/                     # Migrations SQL générées + snapshots
 ├── public/                      # hero-legal.png (1,4 Mo), compliant.svg (93 Ko)
 ├── vercel.json                  # Cron 02:00 UTC → /api/cron/data-retention
-└── next.config.mjs              # ⚠ ignoreBuildErrors, images non optimisées
+└── next.config.mjs              # ⚠ images non optimisées (ignoreBuildErrors retiré en Phase 0)
 ```
 
 **Principes en place**
@@ -226,11 +226,11 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 
 | Vérification | Résultat |
 |---|---|
-| `pnpm build` | ✅ Succès (types **non vérifiés** à cause de `ignoreBuildErrors`) |
-| `npx tsc --noEmit` | ❌ 15 erreurs : 14 × `asChild` inexistant sur `Button`/`DropdownMenuItem` (Base UI), 1 × module `fedapay` introuvable tant que `pnpm install` n'a pas été relancé |
+| `pnpm build` | ✅ Succès, types vérifiés (`ignoreBuildErrors` retiré en Phase 0) |
+| `npx tsc --noEmit` | ✅ 0 erreur après la Phase 0 (15 au moment de l'audit : 14 × `asChild`, 1 × `fedapay`) |
 | `pnpm lint` | ❌ Inutilisable : le script appelle `eslint` mais ESLint n'est ni installé ni configuré |
 | Tests | ❌ Aucun test, aucun framework de test |
-| `pnpm audit --prod` | ❌ 142 vulnérabilités : 8 critiques, 55 hautes, 67 modérées, 12 faibles (détail en annexe A) |
+| `pnpm audit --prod` | ✅ 1 modérée après la Phase 0 (142 au moment de l'audit : 8 critiques, 55 hautes, 67 modérées, 12 faibles, détail en annexe A) |
 | `pnpm outdated` | Next 16.3.0 → 16.4.6, better-auth 1.6.26 → 1.7.29, @base-ui/react 1.5 → 1.9, shadcn 4.10 → 4.23, React 19.2.4 → 19.3.1 |
 | `node_modules` local | Désynchronisé du lockfile au moment de l'audit (`fedapay` manquant, réinstallé automatiquement par `pnpm build`) |
 
@@ -240,7 +240,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 
 Échelle : 🔴 Critique · 🟠 Haute · 🟡 Moyenne · 🔵 Faible.
 
-### S1 🔴 Dépendances avec vulnérabilités critiques
+### S1 🔴 Dépendances avec vulnérabilités critiques — ✅ corrigé (Phase 0)
 - **next 16.3.0** : plusieurs RCE non authentifiées (Image Optimization API, `use cache`, `next/og`), SSRF dans l'optimiseur d'images, déni de service via server actions. Corrigé en **≥ 16.4.1**.
 - **better-auth 1.6.26** : « OAuth state can be used as a Magic Link to sign in as another user » (critique), « OAuth Proxy lets an attacker sign in as another user » (haute). Le projet n'utilise pas OAuth, ce qui réduit l'exposition, mais la mise à jour **≥ 1.7.7** est indispensable.
 - **fedapay 1.2.5** embarque `axios` 0.2x (12 hautes : fuite d'identifiants, pollution de prototype, SSRF) et `follow-redirects`. Le SDK n'est utilisé que pour `Webhook.constructEvent` : **le remplacer par une vérification HMAC-SHA256 écrite à la main** (quelques lignes avec `node:crypto` et `timingSafeEqual`) et supprimer la dépendance.
@@ -249,7 +249,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 
 **Action** : `pnpm up next@latest better-auth@latest @vercel/blob@latest`, déplacer `shadcn`, supprimer `fedapay`, puis relancer `pnpm audit --prod`.
 
-### S2 🟠 XSS stockée via les pièces jointes
+### S2 🟠 XSS stockée via les pièces jointes — ✅ corrigé (Phase 0, hors domaine séparé)
 - `app/actions/upload.ts:8-21` : seule la taille est contrôlée. **Aucune liste blanche de types** : un client peut envoyer un `.html` ou un `.svg` contenant du JavaScript.
 - `app/api/documents/[id]/route.ts:59-66` renvoie le fichier **depuis le domaine de l'application** avec le `Content-Type` et le `Content-Disposition` d'origine. Si le blob est servi en `inline` (à vérifier, c'est le comportement par défaut de Vercel Blob pour la plupart des types), le script s'exécute dans la session de **l'agent ou de l'admin** qui ouvre la pièce → prise de contrôle du back-office (changement de rôles, etc.).
 - **Correctif** :
@@ -257,10 +257,10 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
   2. Dans la route, forcer `Content-Disposition: attachment; filename*=UTF-8''…` et un `Content-Type` issu de la liste blanche, ajouter `Content-Security-Policy: default-src 'none'; sandbox`.
   3. Idéalement servir les fichiers depuis un domaine séparé.
 
-### S3 🟠 HTML non échappé dans les articles
+### S3 🟠 HTML non échappé dans les articles — ✅ corrigé (Phase 2)
 `app/ressources/[slug]/page.tsx:119` : `dangerouslySetInnerHTML={{ __html: content }}` avec du contenu venant de la base. Il n'y a pas encore d'interface d'édition d'articles, mais le jour où il y en aura une (ou en cas d'injection SQL ailleurs), c'est une XSS sur une page publique. Rendre le contenu en Markdown via une bibliothèque qui assainit (`react-markdown` sans `rehype-raw`, ou `sanitize-html`/DOMPurify côté serveur).
 
-### S4 🟠 Entrées des server actions non validées
+### S4 🟠 Entrées des server actions non validées — ✅ corrigé (Phases 0 et 1)
 Les types TypeScript ne protègent rien à l'exécution ; une server action est un endpoint POST public que n'importe qui peut appeler avec n'importe quelle charge.
 - `adminUpdateUserRole` (`app/actions/admin.ts:216-236`) accepte **n'importe quelle chaîne** comme rôle. Un admin (ou un compte admin compromis) peut écrire un rôle inconnu qui casse silencieusement les permissions. Valider contre `ROLES`.
 - `adminUpdateRequestStatus` (`admin.ts:143-170`) accepte n'importe quel statut, y compris `draft`, et aucune machine à états n'est vérifiée.
@@ -272,10 +272,10 @@ Les types TypeScript ne protègent rien à l'exécution ; une server action est 
 - `createLegalAdviceAction` : `category` libre, pas de limite de longueur ni de limitation de débit (spam possible).
 - **Correctif global** : ajouter **Zod** (ou Valibot) et valider chaque entrée de server action.
 
-### S5 🟡 Paiement simulé utilisable dès que l'environnement est « sandbox »
+### S5 🟡 Paiement simulé utilisable dès que l'environnement est « sandbox » — ✅ corrigé (Phase 0)
 `app/dashboard/paiement/[reference]/page.tsx:25-27` : en `FEDAPAY_ENVIRONMENT=sandbox`, **n'importe quel utilisateur** peut valider son propre paiement avec `?simulated=true`, même quand une vraie clé sandbox est configurée. C'est voulu en développement, mais une mauvaise variable d'environnement en production rend tous les abonnements gratuits. Conditionner aussi à `NODE_ENV !== "production"` (ou à un drapeau explicite `ALLOW_SIMULATED_PAYMENTS=true`) et à l'absence de `secretKey`.
 
-### S6 🟡 Authentification incomplète
+### S6 🟡 Authentification incomplète — ✅ corrigé (Phase 1)
 `lib/auth.ts` :
 - Pas de vérification d'e-mail (`requireEmailVerification`), pas de réinitialisation de mot de passe.
 - Politique de mot de passe minimale (8 caractères, contrôle seulement côté client).
@@ -284,10 +284,10 @@ Les types TypeScript ne protègent rien à l'exécution ; une server action est 
 - En développement, les cookies sont forcés en `SameSite=None; Secure` pour l'iframe v0 (`lib/auth.ts:31-42`) : inutile hors v0, à supprimer.
 - 2FA activable seulement en théorie (pas d'écran). Pour un back-office qui manipule des pièces d'identité, **rendre la 2FA obligatoire pour les rôles agent/admin**.
 
-### S7 🟡 Journal d'audit incomplet
+### S7 🟡 Journal d'audit incomplet — ✅ corrigé (Phase 1)
 `lib/audit.ts` existe mais n'est appelé que pour les paiements, l'accès aux documents et le cron. **Les actions sensibles ne sont pas journalisées** : changement de rôle, changement de statut, assignation, création/modification de démarches et de champs. L'adresse IP n'est relevée qu'à un seul endroit. Il n'y a pas non plus d'écran de consultation du journal.
 
-### S8 🟡 Absence d'en-têtes de sécurité
+### S8 🟡 Absence d'en-têtes de sécurité — ✅ corrigé (Phase 1, CSP sans nonce)
 Aucun `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy`, `Permissions-Policy`. Les ajouter via `headers()` dans `next.config.mjs` (ou `proxy.ts`).
 
 ### S9 🔵 Divers
@@ -300,46 +300,46 @@ Aucun `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options`/
 
 ## 8. Bugs fonctionnels
 
-### B1 🔴 Téléversement impossible au-delà de 1 Mo
+### B1 🔴 Téléversement impossible au-delà de 1 Mo — ✅ corrigé (Phase 0)
 `app/actions/upload.ts` reçoit le fichier par **server action**. Next.js limite le corps des server actions à **1 Mo par défaut** (`serverActions.bodySizeLimit`) ; la vérification « 10 Mo » du code n'est jamais atteinte. Sur Vercel, la limite de charge utile d'une fonction est en plus de 4,5 Mo.
 **Correctif recommandé** : téléversement direct navigateur → Vercel Blob avec `@vercel/blob/client` (`upload()` + route `handleUpload` qui contrôle l'auth, le type et la taille via `onBeforeGenerateToken`). Ça règle aussi une partie de S2 et S4.
 
-### B2 🔴 Utilisation de `asChild` avec Base UI (14 occurrences)
+### B2 🔴 Utilisation de `asChild` avec Base UI (14 occurrences) — ✅ corrigé (Phase 0)
 Les composants `components/ui/*` sont la variante **Base UI** de shadcn, qui utilise la prop `render`, pas `asChild` (Radix). Résultat : `asChild` est transmis au DOM, on obtient `<button><a>…</a></button>` (HTML invalide, double focus clavier, avertissements React, comportements de clic imprévisibles).
 Fichiers : `app/page.tsx:36,39`, `app/admin/page.tsx:79,106,123,132,139`, `app/admin/demandes/page.tsx:77`, `app/dashboard/page.tsx:29,53`, `app/services/[slug]/page.tsx:88`, `app/assistant/page.tsx:144`, `app/ressources/[slug]/page.tsx:98`, `components/user-menu.tsx:54`.
 **Correctif** : `<Button render={<Link href="…" />}>…</Button>` (comme déjà fait dans `site-header.tsx:66` et `mon-entreprise/page.tsx:51`) ou `<Link className={buttonVariants(...)}>`. Puis **retirer `ignoreBuildErrors`** de `next.config.mjs`.
 
-### B3 🔴 Paiement bloqué définitivement après une erreur réseau
+### B3 🔴 Paiement bloqué définitivement après une erreur réseau — ✅ corrigé (Phase 0)
 `lib/fedapay.ts:49-75` : si un paiement `pending` existe **sans `transactionId`** (création interrompue : erreur 5xx de FedaPay ligne 151, exception réseau ligne 186-191, réponse invalide ligne 159), chaque nouvel essai renvoie « La transaction FedaPay est en cours d'initialisation » **indéfiniment**. L'utilisateur ne peut plus jamais souscrire.
 **Correctif** : expirer les paiements `pending` sans `transactionId` au-delà de quelques minutes (les passer en `canceled`, éventuellement après une recherche FedaPay par `merchant_reference`), et ajouter un délai d'expiration (`AbortSignal.timeout`) aux `fetch` FedaPay, qui n'en ont pas.
 
-### B4 🟠 Options des listes déroulantes incohérentes
+### B4 🟠 Options des listes déroulantes incohérentes — ✅ corrigé (Phase 1)
 - Le seed enregistre `options` en **JSON** (`lib/db/seed.ts:54` → `["Établissement","SUARL",…]`).
 - L'éditeur admin et le formulaire client lisent une **liste séparée par des virgules** (`components/request-form.tsx:134`).
 → La démarche « Création d'entreprise » du seed affiche des options du type `["Établissement"`. Choisir un format (JSON conseillé, colonne `jsonb`) et migrer.
 
-### B5 🟠 Remplacement des champs non transactionnel et destructeur
+### B5 🟠 Remplacement des champs non transactionnel et destructeur — ✅ corrigé (Phase 1)
 `adminSaveDocumentFields` (`app/actions/admin.ts:376-393`) supprime tous les champs puis réinsère : 
 - sans transaction (une erreur au milieu laisse la démarche sans champs) ;
 - les nouveaux champs ont de **nouveaux identifiants**, donc les `request_value.fieldId` des demandes existantes pointent dans le vide : les libellés disparaissent de l'historique (repli sur `fieldKey`).
 **Correctif** : mise à jour différentielle (update/insert/delete par id) dans `db.transaction`, ou suppression logique.
 
-### B6 🟠 Aucune opération multi-écritures n'est transactionnelle
+### B6 🟠 Aucune opération multi-écritures n'est transactionnelle — ✅ corrigé (Phase 1)
 `createRequest` (3 insertions), `submitRequest`, `adminUpdateRequestStatus`, `adminAssignRequest`, `processPaymentSuccess` (paiement + demande + abonnement + audit) : en cas d'erreur intermédiaire, la base reste incohérente. Envelopper dans `db.transaction`.
 
-### B7 🟠 `/mon-entreprise` plante pour un visiteur non connecté
+### B7 🟠 `/mon-entreprise` plante pour un visiteur non connecté — ✅ corrigé (Phase 1)
 Le lien « Mon espace entreprise » est affiché à tout le monde dans l'en-tête (`components/site-header.tsx:50-55`), mais la page appelle `requireUser()` (`app/mon-entreprise/page.tsx:14`) qui **lève une exception** → erreur 500 au lieu d'une redirection vers `/sign-in`. Même problème potentiel pour tout appel à `requireUser` hors d'un layout protégé. Utiliser `getSessionUser()` + `redirect()` (ou `unauthorized()` de Next 16) dans les pages.
 
-### B8 🟡 L'en-tête public ignore la session
+### B8 🟡 L'en-tête public ignore la session — ✅ corrigé (Phase 1)
 `SiteHeader` affiche toujours « Connexion », même connecté ; aucun accès au menu utilisateur depuis les pages publiques.
 
-### B9 🟡 Le cycle « Infos requises » est inutilisable
+### B9 🟡 Le cycle « Infos requises » est inutilisable — ✅ corrigé (Phase 2)
 Quand un agent passe une demande en `need_info`, le client ne peut **que re-soumettre** (`app/dashboard/demandes/[id]/page.tsx:54-62`) : impossible de corriger un champ ou d'ajouter une pièce. Il manque un écran d'édition des brouillons / demandes en `need_info`.
 
-### B10 🟡 Aucune notification au client
+### B10 🟡 Aucune notification au client — ✅ corrigé (Phase 2)
 Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (`lib/email.ts` n'est utilisé que pour la confirmation de paiement).
 
-### B11 🟡 Redirection vers une URL externe avec `router.push`
+### B11 🟡 Redirection vers une URL externe avec `router.push` — ✅ corrigé (Phase 1)
 `app/abonnements/page.tsx:88` : `router.push(res.paymentUrl)` avec une URL FedaPay absolue. Utiliser `window.location.assign()` pour une navigation externe fiable.
 
 ### B12 🔵 Divers
@@ -362,11 +362,11 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 | **Mon entreprise** | Liste les sociétés ; la seule société créée est générée automatiquement à la souscription (« Entreprise de {nom} », SARL) | Création/édition d'une société, RCCM/IFU, lien avec les demandes (`request.companyId` jamais renseigné) |
 | **Obligations** | Table `obligation` inutilisée | Tout |
 | **Ressources** | Lecture DB + articles de repli codés en dur | Back-office d'édition, rendu Markdown sûr |
-| **2FA** | Vérification à la connexion | Écran d'activation/désactivation, codes de secours |
-| **Mot de passe oublié / vérification d'e-mail** | Absents | Configuration Better Auth + e-mails |
-| **Premier administrateur** | `ADMIN_MAIL` / `ADMIN_PASS` documentés mais **utilisés nulle part** | Script de création du premier admin |
-| **Seed** | `pnpm db:seed` exécute `lib/db/seed.ts` qui **exporte une fonction sans jamais l'appeler** → ne fait rien | Ajouter l'appel + chargement du `.env` (voir §17) |
-| **Journal d'audit** | Écrit partiellement | Écran de consultation, couverture des actions admin |
+| **2FA** | ✅ Écran `/compte/securite`, codes de secours, obligatoire pour le personnel (Phase 1) | — |
+| **Mot de passe oublié / vérification d'e-mail** | ✅ (Phase 1) | Gabarits d'e-mails soignés |
+| **Premier administrateur** | ✅ `pnpm admin:create` (Phase 0) | — |
+| **Seed** | ✅ `pnpm db:seed` fonctionne (Phase 0) | — |
+| **Journal d'audit** | ✅ Actions admin couvertes, écran `/admin/journal` (Phase 1) | — |
 
 ---
 
@@ -380,7 +380,7 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 - Garde-fous intéressants : verrou consultatif Postgres pour éviter les doubles abonnements, index unique partiel « un seul abonnement pending par société ».
 
 **À corriger**
-1. **`typescript.ignoreBuildErrors: true`** (`next.config.mjs:12`) : à supprimer dès que B2 est corrigé. C'est le garde-fou principal du projet.
+1. **`typescript.ignoreBuildErrors: true`** (`next.config.mjs:12`) : à supprimer dès que B2 est corrigé. C'est le garde-fou principal du projet. *(✅ supprimé en Phase 0.)*
 2. **Pas de validation d'exécution** des entrées (voir S4) → introduire Zod.
 3. **Pas de transactions** (voir B6).
 4. **Gestion d'erreurs** : les server actions lèvent des `Error` dont le message est affiché tel quel au client ; en production Next masque ces messages, donc l'utilisateur verra un message générique. Adopter un format de retour uniforme `{ ok: true, data } | { ok: false, code, message }` (déjà amorcé dans `subscription.ts` et `legal-advice.ts`, mais pas ailleurs).
@@ -431,15 +431,15 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 
 | Élément | État | Recommandation |
 |---|---|---|
-| Lint | Script présent, ESLint absent | `pnpm add -D eslint eslint-config-next` + `eslint.config.mjs` (ou Biome) |
-| Formatage | Aucun, styles mixtes (`'` et `"`, avec/sans `;`) | Prettier ou Biome + `lint-staged`/`husky` |
-| Typecheck | Contourné au build | Script `typecheck: "tsc --noEmit"`, retirer `ignoreBuildErrors` |
-| Tests unitaires | Aucun | Vitest : `lib/roles.ts`, `lib/status.ts`, `lib/fedapay.ts` (montants, idempotence), validation webhook |
-| Tests d'intégration | Aucun | Vitest + base Postgres éphémère (Testcontainers, ou branche Neon) pour les server actions |
-| Tests E2E | Aucun | Playwright : inscription → demande → traitement agent → téléchargement ; souscription en sandbox |
-| CI | Aucune (`.github/` absent) | GitHub Actions : install, lint, typecheck, tests, build, `pnpm audit --prod --audit-level=high` |
-| Dépendances | Pas de veille | Dependabot ou Renovate |
-| Observabilité | `console.log` | Sentry (ou équivalent) + logs structurés ; alerte si le cron ou le webhook échoue |
+| Lint | ✅ ESLint 9 + `eslint-config-next` (Phase 1) | Traiter les 12 avertissements |
+| Formatage | Prettier configuré, pas encore appliqué | `pnpm format` dans un commit dédié, puis `lint-staged` |
+| Typecheck | ✅ Vérifié au build + `pnpm typecheck` (Phase 0) | Intégrer à la CI |
+| Tests unitaires | ✅ Vitest (Phase 3) | Vitest : `lib/roles.ts`, `lib/status.ts`, `lib/fedapay.ts` (montants, idempotence), validation webhook |
+| Tests d'intégration | ✅ Vitest + PostgreSQL (Phase 3) | Vitest + base Postgres éphémère (Testcontainers, ou branche Neon) pour les server actions |
+| Tests E2E | ✅ Playwright (Phase 3) | Playwright : inscription → demande → traitement agent → téléchargement ; souscription en sandbox |
+| CI | ✅ GitHub Actions (Phase 1) : lint, typecheck, migrations, build, audit | Ajouter les tests |
+| Dépendances | ✅ Dependabot (Phase 1) | — |
+| Observabilité | ✅ Logs JSON, `onRequestError`, `/api/health`, alertes e-mail (Phase 3) | Sentry (ou équivalent) + logs structurés ; alerte si le cron ou le webhook échoue |
 | Environnements | `.env` unique | Variables Vercel par environnement (dev / preview / prod), base distincte par environnement |
 
 **Déploiement Vercel — points d'attention**
@@ -464,41 +464,83 @@ La plateforme traite des données sensibles (pièces d'identité, casier judicia
 
 ## 16. Plan d'action priorisé
 
-### Phase 0 — Bloquant avant toute mise en production (1 à 2 jours)
-1. Mettre à jour **next ≥ 16.4.1**, **better-auth ≥ 1.7.7**, **@vercel/blob** ; déplacer `shadcn` en devDependencies ; remplacer le SDK `fedapay` par une vérification HMAC maison. Vérifier `pnpm audit --prod` (S1).
-2. Liste blanche des types de fichiers + `Content-Disposition: attachment` + CSP `sandbox` sur `/api/documents` (S2).
-3. Corriger les 14 `asChild` puis supprimer `ignoreBuildErrors` (B2).
-4. Passer au téléversement client direct Vercel Blob (B1) et vérifier côté serveur la propriété des blobs (S4).
-5. Débloquer les paiements `pending` sans `transactionId` + délais d'expiration sur les `fetch` (B3).
-6. Restreindre le paiement simulé au développement (S5).
-7. Rendre `db:seed` fonctionnel et créer un script « premier admin » (§9).
+### Phase 0 — Bloquant avant toute mise en production ✅ réalisée le 01/12/2026
+1. ✅ **next 16.4.6**, **better-auth 1.7.29**, **@vercel/blob 2.9.0** ; `shadcn` en devDependencies ; SDK `fedapay` remplacé par `lib/fedapay-webhook.ts` (HMAC-SHA256 `t=…,s=…`, `timingSafeEqual`, tolérance 5 min) ; override pnpm `zod ^4.6.6` pour la dépendance transitive de `@vercel/blob`. `pnpm audit --prod` : **1 modérée** (esbuild, via `drizzle-kit` dépendance de better-auth, sans impact à l'exécution) au lieu de 142 (S1).
+2. ✅ `/api/documents/[id]` : `Content-Disposition: attachment` forcé (nom de fichier assaini, `filename*` UTF-8), `Content-Type` limité à la liste blanche (sinon `application/octet-stream`), `Content-Security-Policy: default-src 'none'; sandbox`. Liste blanche PDF / JPEG / PNG dans `lib/uploads.ts` (S2).
+3. ✅ 14 `asChild` remplacés par `render` (+ `nativeButton={false}` sur les `Button` rendus en lien) ; `ignoreBuildErrors` supprimé, `pnpm build` vérifie de nouveau les types (B2).
+4. ✅ Téléversement direct navigateur → Vercel Blob (`@vercel/blob/client`, route `app/api/uploads`, jeton limité au préfixe `requests/<userId>/`, aux types autorisés, à 10 Mo et à 5 min). La server action `uploadFile` est supprimée. `createRequest` valide ses entrées avec Zod, n'accepte que les champs de la démarche (le `fieldKey` vient de la base), vérifie que chaque blob appartient à l'utilisateur et que ses *magic bytes* correspondent au type, puis écrit demande + valeurs + événement dans une transaction (B1, S4 pour `createRequest`, S9 référence via `crypto.randomBytes`).
+5. ✅ `createFedaPayTransaction` : réservation du paiement sous verrou consultatif dans une courte transaction, appels FedaPay **hors transaction** avec `AbortSignal.timeout(15 s)` ; un paiement `pending` sans `transactionId` de plus de 15 min passe en `canceled` (journalisé `PAYMENT_INITIALIZATION_EXPIRED`) et un nouveau paiement est créé (B3).
+6. ✅ Paiement simulé autorisé seulement si `FEDAPAY_ENVIRONMENT=sandbox`, **sans** `FEDAPAY_SECRET_KEY` **et** `NODE_ENV !== "production"` (`isSimulatedPaymentAllowed`), vérifié à la création du lien, à l'affichage et dans l'action (S5).
+7. ✅ `pnpm db:seed` (`scripts/seed.ts`, charge `.env`) et `pnpm admin:create [email] [motDePasse] [nom]` (`scripts/create-admin.ts`, à défaut `ADMIN_MAIL`/`ADMIN_PASS`, mot de passe ≥ 12 caractères, journalisé). Le seed écrit désormais les options au format lu par l'UI (virgules) en attendant B4 (§9).
 
-### Phase 1 — Fiabilité et sécurité (1 à 2 semaines)
-8. Zod sur toutes les server actions ; validation des rôles, statuts et transitions (S4).
-9. Transactions sur toutes les écritures multiples (B5, B6).
-10. Format des options de listes (B4) ; mise à jour différentielle des champs (B5).
-11. Better Auth : vérification e-mail, mot de passe oublié, limitation de débit en base, écran 2FA obligatoire pour le personnel (S6).
-12. Journal d'audit sur toutes les actions admin + écran de consultation (S7).
-13. En-têtes de sécurité (S8), `error.tsx` / `not-found.tsx` / `global-error.tsx`, correction `/mon-entreprise` et en-tête connecté (B7, B8).
-14. Outillage : ESLint, Prettier/Biome, script `typecheck`, GitHub Actions, Renovate/Dependabot (§14).
-15. Clés étrangères, index, contraintes `CHECK`, défaut `pending` pour `subscription.status` ; adopter `drizzle-kit migrate` (§4, §13).
+Reste à vérifier manuellement : un téléversement réel (> 1 Mo) et un paiement sandbox de bout en bout sur une base de développement ; le webhook avec une vraie signature FedaPay.
 
-### Phase 2 — Compléter le produit (selon priorités métier)
-16. **Paiement des démarches** (le plus gros manque fonctionnel).
-17. Édition d'une demande en `need_info` + notifications e-mail à chaque changement de statut (B9, B10).
-18. Back-office et espace client pour le conseil juridique.
-19. Cycle de vie des abonnements (échéance, renouvellement, droits).
-20. Modèles juridiques et articles en base, avec back-office et rendu sûr.
-21. Module « Mon entreprise » et obligations.
-22. Assistant : vrai LLM ou renommage.
+### Phase 1 — Fiabilité et sécurité ✅ réalisée le 02/12/2026
+8. ✅ Toutes les server actions valident leurs entrées avec Zod et renvoient `{ ok: true, data } | { ok: false, error }` (`lib/actions.ts` › `runAction`, messages affichables même en production). Rôles validés contre `ROLES`, statuts contre `REQUEST_STATUSES`, transitions contre `STAFF_STATUS_TRANSITIONS` (`lib/status.ts`) avec mise à jour conditionnelle anti-concurrence ; l'assigné doit être agent ou admin ; démarches : slug, longueurs et prix bornés ; conseil juridique : catégorie fermée, longueurs, 5 demandes / 24 h. Les lectures et les contrôles d'accès sortent des fichiers `"use server"` : `lib/admin-queries.ts`, `lib/queries.ts`, `lib/authz.ts` (S4, §3, §10.2, §10.4, §10.10).
+9. ✅ Transactions sur `createRequest`, `submitRequest` (revalide les champs obligatoires), statut, assignation, rôles, démarches, champs et `processPaymentSuccess` (verrou `FOR UPDATE`, e-mail après commit) (B5, B6).
+10. ✅ `document_field.options` en `jsonb` (`string[]`), conversion des deux formats historiques dans la migration ; enregistrement **différentiel** des champs : identifiants conservés, champs retirés supprimés s'ils n'ont jamais servi et **archivés** sinon (colonne `archived`, index unique partiel sur la clé) (B4, B5).
+11. ✅ Better Auth : vérification d'e-mail obligatoire (lien renvoyé à la connexion pour les comptes existants non vérifiés), mot de passe oublié (`/mot-de-passe-oublie`, `/reinitialiser-mot-de-passe`, sessions révoquées), 10 caractères minimum, limitation de débit **en base** (table `rateLimit`, règles serrées sur connexion, inscription, réinitialisation, 2FA), `role` déclaré `input: false`, restes v0 supprimés. Écran `/compte/securite` (QR code, codes de secours) ; **2FA obligatoire pour agents et admins**, imposée par le layout `/admin` et par `requireStaff()` (dérogation possible seulement en dev avec `STAFF_2FA_OPTIONAL=true`) (S6).
+12. ✅ Journal d'audit sur statut, assignation, rôle, création/modification de démarche et de champs ; IP relevée automatiquement ; écran `/admin/journal` (admin, filtres, pagination) (S7).
+13. ✅ En-têtes de sécurité dans `next.config.mjs` (CSP, HSTS, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP) ; `error.tsx`, `not-found.tsx`, `global-error.tsx` ; `/mon-entreprise` redirige au lieu de planter ; l'en-tête public affiche le menu utilisateur une fois connecté ; `window.location.assign` pour FedaPay (S8, B7, B8, B11, §10.5, §10.6).
+14. ✅ ESLint (`eslint-config-next`, règle interdisant `asChild`) : 0 erreur, 12 avertissements ; Prettier configuré **mais pas appliqué** (reformatage global à faire dans un commit dédié) ; GitHub Actions (lint, typecheck, migrations à jour, build, `pnpm audit --prod --audit-level=high`) ; Dependabot (§14).
+15. ✅ Migration `drizzle/0002_phase1-integrity.sql` : clés étrangères, index, `CHECK` (rôle, statuts, types de champ, montants ≥ 0), `subscription.status` par défaut `pending`, script `pnpm db:migrate`. FK et `CHECK` créées en `NOT VALID` : à valider avec `docs/sql/validate-phase1-constraints.sql` après correction des anomalies éventuelles (§4, §13).
 
-### Phase 3 — Qualité continue
-23. Tests unitaires et E2E sur les parcours critiques (démarche, paiement, webhook, cron).
-24. Performance : stats agrégées, suppression des N+1, pagination, `React.cache` sur la session, images optimisées.
-25. Finir la migration vers les jetons de couleur (mode sombre) et harmoniser les composants du back-office.
-26. Observabilité (Sentry, alertes sur webhook et cron).
+En plus : `getSessionUser` mémoïsée avec `React.cache`, `adminGetStats` en une requête `GROUP BY`, plus de N+1 sur les démarches, assignables filtrés en SQL, pagination des demandes, utilisateurs et journal (§11). Corrigé au passage un **bug bloquant préexistant** : `/dashboard` et `/admin` renvoyaient une erreur 500 car les pages serveur passaient des composants d'icônes (fonctions) à des composants client (`DashboardShell`, `AdminNav`).
+
+**Vérifié** sur un PostgreSQL local jetable : migrations 0000 → 0002 sur base vierge et sur des données « historiques » (options JSON et CSV, doublons, rôles et statuts invalides), seed, `admin:create`, puis dans le navigateur : inscription → e-mail de vérification → connexion refusée tant que non vérifié → lien → tableau de bord → création de demande ; admin → 2FA imposée → activation TOTP → back-office → transitions de statut → journal → éditeur de champs.
+**Non vérifié** : envoi réel par Resend, téléversement Vercel Blob, paiement FedaPay, rendu en production derrière Vercel (CSP).
+
+**Avant de déployer** : appliquer la migration (`pnpm db:migrate`) **avant** le nouveau code ; `RESEND_API_KEY` et `EMAIL_FROM` sont désormais **indispensables** en production (sans eux, personne ne peut confirmer son e-mail ni réinitialiser son mot de passe) ; chaque agent/admin devra activer la 2FA à sa prochaine connexion.
+
+### Phase 2 — Compléter le produit ✅ réalisée le 02/12/2026
+Choix retenus : paiement **à la soumission**, assistant **renommé en FAQ guidée**, abonnements de **30 jours renouvelés manuellement**.
+
+16. ✅ **Paiement des démarches** : une démarche payante reste en brouillon jusqu'au paiement FedaPay, puis passe automatiquement en « Soumise » (`processPaymentSuccess`). Bouton « Soumettre et payer », badge de paiement côté client et back-office, reprise d'un paiement interrompu, annulation d'un paiement en attente si le prix a changé. Page de retour `/dashboard/paiement/[reference]` qui interroge FedaPay (`syncPaymentWithFedaPay`) sans attendre le webhook ; le webhook gère aussi refus et annulations.
+   **Deux bugs FedaPay corrigés** : la réponse de l'API est sous la clé `"v1/transaction"` (le code lisait `data.v1.transaction`, donc aucun paiement réel ne pouvait aboutir) ; `callback_url` pointait vers le webhook au lieu de la page de retour du client.
+17. ✅ Modification d'une demande en brouillon ou « Infos requises » (`/dashboard/demandes/[id]/modifier`, `updateRequest` : pièces existantes conservées, remplacées supprimées du store, pas de nouveau paiement si déjà payée). E-mail au client à chaque changement de statut, avec le message de l'agent (`lib/notifications.ts`, envoyé après le commit) (B9, B10).
+18. ✅ Conseil juridique : back-office `/admin/conseils` (filtres, assignation, réponse, clôture, journalisés) et espace client `/dashboard/conseils` ; e-mail quand un juriste répond.
+19. ✅ Abonnements : offres centralisées dans `lib/plans.ts` ; activation = 30 jours, renouvellement cumulatif (à partir de l'échéance en cours), changement d'offre qui arrête l'ancien abonnement, résiliation à l'échéance (et annulation de la résiliation), page `/dashboard/abonnement` avec historique. Tâche quotidienne `/api/cron/daily` : expiration, rappel 5 jours avant l'échéance, rappel des obligations 7 jours avant (envois idempotents). Droit associé au plan : accès aux modèles réservés.
+20. ✅ Modèles et articles **en base**, back-office admin (`/admin/modeles`, `/admin/articles`). Articles en **Markdown** rendus par `react-markdown` sans HTML brut ni liens `javascript:` (S3 corrigé, `dangerouslySetInnerHTML` supprimé). Modèles « abonnés » : texte jamais envoyé au navigateur d'un non-abonné. Contenus codés en dur déplacés dans le seed.
+21. ✅ Module « Mon entreprise » dans l'espace client (`/dashboard/entreprise`, `/mon-entreprise` y redirige) : création/modification (forme, RCCM, IFU à 13 chiffres, capital, siège), calendrier des obligations (ajout, fait/à refaire, suppression, retard calculé), rattachement facultatif d'une demande à une entreprise (propriété vérifiée).
+22. ✅ « Assistant » remplacé par une FAQ guidée honnête (`/faq`, recherche, redirection permanente depuis `/assistant`).
+
+Migration `drizzle/0003_phase2-product.sql` : colonnes de suivi (réponses, résiliation, rappels), `legal_template.fields` en `jsonb`, index ; les abonnements actifs sans échéance reçoivent **30 jours de grâce** à partir de la migration.
+
+**Vérifié** sur PostgreSQL local jetable : migration 0003 sur données historiques et base vierge ; dans le navigateur, démarche payante → paiement simulé → soumise et payée ; « Infos requises » + e-mail → modification → re-soumission sans repaiement ; question juridique → réponse admin + e-mail ; entreprise (IFU invalide refusé) + obligation ; souscription → abonnement actif 30 jours → renouvellement à 60 jours → modèle réservé débloqué (et absent du HTML pour un anonyme) ; tâche quotidienne (rappels uniques, expiration, 401 sans secret) ; article piégé (`<script>`, `onerror`, `javascript:`) neutralisé.
+**Non vérifié** : paiement FedaPay réel (sandbox avec clé) et webhook signé, envoi Resend, téléversement Blob, résiliation dans le navigateur.
+**Reste à décider côté métier** : autres droits liés aux offres (consultations incluses, formalités illimitées), achat à l'unité des modèles payants, export PDF/DOCX des modèles.
+
+### Phase 3 — Qualité continue ✅ réalisée le 03/12/2026
+23. ✅ **Tests** (61 au total, tous verts) :
+    - **Unitaires** (Vitest, `pnpm test`, 31 tests) : signature HMAC du webhook (rejeu, corps modifié, rotation de secret), lecture des réponses FedaPay, règles du paiement simulé, transitions de statut, rôles, propriété des blobs (préfixe, remontée de chemin, hôtes étrangers), `runAction`, masquage des secrets dans les logs.
+    - **Intégration** (`pnpm test:integration`, 25 tests, vraie base PostgreSQL ; refus de tourner sur une base non locale car les tables sont vidées) : paiement d'une démarche (unicité, idempotence, montant, prix modifié, refus), abonnements (30 jours, renouvellement cumulatif), route webhook signée, tâche quotidienne, server actions (anonyme, client, 2FA du personnel, rôles, champs étrangers, pièce d'un autre client, options de liste, transitions, archivage des champs).
+    - **E2E** (Playwright, `pnpm test:e2e`, 5 tests) : en-têtes de sécurité, redirections des pages protégées, FAQ, modèle réservé absent du HTML, et parcours complet démarche payante → paiement → agent « Infos requises » → journal → modification → re-soumission sans repaiement.
+    - CI : job `checks` (lint, typecheck, unitaires, migrations, build, audit) puis job `integration-e2e` avec un service PostgreSQL 16.
+    - **Bug FedaPay trouvé par les tests** : le webhook lisait le type d'événement dans `event`/`type`, alors que FedaPay l'envoie dans `name` ; un vrai webhook était ignoré. Corrigé.
+    - **Bug UX trouvé par l'E2E** : un clic sur « Soumettre » avant l'hydratation de React déclenchait une soumission HTML native qui perdait la saisie (fréquent sur réseau lent). Les boutons d'envoi des formulaires de demande et de connexion sont désactivés jusqu'à l'hydratation (`lib/use-hydrated.ts`).
+24. ✅ Performance : image d'accueil 1,4 Mo PNG → 47 Ko WebP, optimisation `next/image` réactivée (AVIF/WebP, `sizes`), favicon SVG 93 → 43 Ko (rendu identique). Les points de la Phase 1 (requêtes agrégées, N+1, pagination, `React.cache`) restent en place.
+25. ✅ Plus aucune couleur codée en dur (`slate-*`, `emerald-*`, etc.) dans `app/` et `components/` ; plus de `<select>` natif ; champ fichier relié à son libellé.
+26. ✅ Observabilité sans fournisseur imposé : logs JSON structurés avec masquage des secrets (`lib/logger.ts`), `instrumentation.ts` › `onRequestError` (toute erreur serveur journalisée avec son digest, celui affiché sur la page d'erreur), sonde `GET /api/health`, alertes e-mail à `ALERT_EMAIL` (`lib/alerts.ts`, anti-rafale 15 min) sur échec du webhook FedaPay (qui répond désormais 500 pour être relivré), montant incohérent, et échec des tâches cron. Brancher Sentry ou un drain de logs Vercel reste possible sans changer le code métier.
+
+Dépendances : Vitest 4.1.12 (une version antérieure, dépendance pair de better-auth, apportait 2 vulnérabilités critiques). `pnpm audit --prod` : 1 modérée (esbuild via drizzle-kit, outil de développement).
+
+**Reste ouvert** : 16 avertissements ESLint (imports inutilisés), application de Prettier dans un commit dédié, désactivation avant hydratation à étendre aux autres formulaires, branchement d'un moniteur externe sur `/api/health`, éventuel Sentry.
 
 ---
+
+## 16 bis. Mise en production de la PR #15 (vérifié le 03/12/2026)
+
+**État constaté (lecture seule)** : la production Vercel sert le commit `0d2c330` (code d'avant l'audit). La base Neon de production (projet `legaldocbj`, organisation gérée par Vercel, branche `main`) a été créée par `db:push` : **aucune table de suivi des migrations**, il lui manque 3 clés étrangères et 6 index de 0000 et toute la migration 0001 (`twoFactor`, `paymentUrl`, `legalHold`). Données : 1 admin (e-mail non vérifié, sans 2FA), 3 démarches, 13 champs, rien d'autre ; toutes conformes aux nouvelles règles. `pnpm db:migrate` seul **échouerait**.
+
+**Procédure répétée avec succès sur une branche Neon jetable copiée de `main`** :
+1. `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f docs/sql/baseline-production.sql` : complète le schéma jusqu'à 0001 et enregistre 0000/0001 comme appliquées (idempotent, refuse une seconde exécution).
+2. `pnpm db:migrate` : applique 0002 et 0003.
+3. `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f docs/sql/validate-phase1-constraints.sql` : 0 anomalie, 31 contraintes validées.
+Résultat : schéma identique (297 éléments) à une base construite par les quatre migrations ; le code de la PR répond sur cette base (pages, `/api/health`, cron quotidien).
+
+**Variables Vercel absentes en production** : `NEXT_PUBLIC_APP_URL`, `FEDAPAY_ENVIRONMENT`, `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET` (la tâche de rétention échoue chaque jour en 503 depuis sa mise en place), `RESEND_API_KEY`, `EMAIL_FROM`, `BLOB_READ_WRITE_TOKEN` (le stockage passe par OIDC/`BLOB_STORE_ID`, suffisant côté serveur, mais le téléversement client de `/api/uploads` exige ce jeton), `ALERT_EMAIL` (facultatif). `NODE_ENV=production` : le paiement simulé reste bien interdit.
+
+**Ordre conseillé** : variables Vercel → rattrapage + migrations sur `main` → fusion de la PR (déploiement) → vérification de l'admin (e-mail vérifié, activation 2FA) → déclaration du webhook FedaPay.
 
 ## 17. Guide de prise en main
 
@@ -506,7 +548,7 @@ La plateforme traite des données sensibles (pièces d'identité, casier judicia
 - Node.js 20 LTS ou plus récent, **pnpm** (`corepack enable`).
 - Une base PostgreSQL (locale via Docker, ou Neon/Vercel Postgres).
 - Un store **Vercel Blob** (jeton lecture/écriture) pour tester les pièces jointes.
-- Compte **FedaPay sandbox** (facultatif : sans clé, la sandbox bascule sur le paiement simulé).
+- Compte **FedaPay sandbox** (facultatif : sans clé, la sandbox bascule sur le paiement simulé, en développement uniquement).
 
 ### Installation
 ```bash
@@ -519,34 +561,33 @@ Renseigner au minimum `DATABASE_URL`, `BETTER_AUTH_SECRET` (`openssl rand -base6
 
 ### Base de données
 ```bash
-pnpm drizzle-kit migrate
+pnpm db:migrate
 ```
-> À privilégier sur `pnpm db:push` (voir §13).
+> À privilégier sur `pnpm db:push` (voir §13). Après la migration 0002, lancer `docs/sql/validate-phase1-constraints.sql`.
 
-Le seed actuel ne fait rien. En attendant sa correction, ajouter à la fin de `lib/db/seed.ts` :
-```ts
-seedDatabase().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1) })
-```
-et le lancer avec le chargement du `.env` :
+Données de démonstration (démarches, articles, modèles) :
 ```bash
-npx tsx --env-file=.env lib/db/seed.ts
+pnpm db:seed
 ```
 
 ### Créer le premier administrateur
-Il n'existe pas encore de script. Procédure provisoire : s'inscrire via `/sign-up`, puis en SQL :
-```sql
-UPDATE "user" SET role = 'admin' WHERE email = 'votre@email';
+```bash
+pnpm admin:create admin@exemple.bj "un-mot-de-passe-long" "Nom Prénom"
 ```
+Sans argument, le script lit `ADMIN_MAIL` / `ADMIN_PASS` (et `ADMIN_NAME`) dans `.env`. Si le compte existe déjà, il est simplement promu administrateur.
 
 ### Lancer
 ```bash
 pnpm dev
 ```
-- Espace client : `/dashboard` · Back-office : `/admin` (rôle agent/admin) · Paiement simulé : souscrire un plan sur `/abonnements` sans `FEDAPAY_SECRET_KEY`.
+- Espace client : `/dashboard` · Back-office : `/admin` (rôle agent/admin) · Paiement simulé : souscrire un plan sur `/abonnements` avec `FEDAPAY_ENVIRONMENT=sandbox`, sans `FEDAPAY_SECRET_KEY`, en `pnpm dev` uniquement.
 
-### Vérifier avant chaque PR (une fois l'outillage ajouté)
+### Vérifier avant chaque PR
 ```bash
-npx tsc --noEmit
+pnpm lint
+```
+```bash
+pnpm typecheck
 ```
 ```bash
 pnpm build

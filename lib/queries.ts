@@ -1,6 +1,9 @@
 import { db } from "@/lib/db"
-import { documentType, documentField } from "@/lib/db/schema"
-import { and, asc, eq } from "drizzle-orm"
+import "server-only"
+
+import { company, documentType, documentField, legalAdvice, obligation, payment, request, requestEvent, requestValue, subscription } from "@/lib/db/schema"
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import { requireUser } from "@/lib/session"
 
 // Public: list active document types (the service catalogue).
 export async function getActiveDocumentTypes() {
@@ -20,10 +23,119 @@ export async function getDocumentTypeBySlug(slug: string) {
   return rows[0] ?? null
 }
 
+// Champs actifs (non archivés) d'une démarche, pour le formulaire client.
 export async function getFieldsForDocumentType(documentTypeId: number) {
   return db
     .select()
     .from(documentField)
-    .where(eq(documentField.documentTypeId, documentTypeId))
+    .where(and(eq(documentField.documentTypeId, documentTypeId), eq(documentField.archived, false)))
     .orderBy(asc(documentField.sortOrder), asc(documentField.id))
+}
+
+// List the current user's requests with the document type name.
+export async function getMyRequests() {
+  const user = await requireUser()
+  return db
+    .select({
+      id: request.id,
+      reference: request.reference,
+      status: request.status,
+      createdAt: request.createdAt,
+      updatedAt: request.updatedAt,
+      documentTypeName: documentType.name,
+    })
+    .from(request)
+    .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
+    .where(eq(request.userId, user.id))
+    .orderBy(desc(request.createdAt))
+}
+
+// Detailed view of one of the current user's requests.
+export async function getMyRequestDetail(id: number) {
+  const user = await requireUser()
+  const [req] = await db
+    .select()
+    .from(request)
+    .where(and(eq(request.id, id), eq(request.userId, user.id)))
+    .limit(1)
+  if (!req) return null
+
+  const [[docType], values, events, fields] = await Promise.all([
+    db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
+    db.select().from(requestValue).where(eq(requestValue.requestId, id)),
+    db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
+    // Archivés compris : l'historique garde ses libellés.
+    db
+      .select()
+      .from(documentField)
+      .where(eq(documentField.documentTypeId, req.documentTypeId))
+      .orderBy(asc(documentField.sortOrder), asc(documentField.id)),
+  ])
+
+  return { request: req, documentType: docType, values, events, fields }
+}
+
+export async function getMyLegalAdvice() {
+  const user = await requireUser()
+  return db
+    .select({
+      id: legalAdvice.id,
+      subject: legalAdvice.subject,
+      category: legalAdvice.category,
+      status: legalAdvice.status,
+      createdAt: legalAdvice.createdAt,
+      answeredAt: legalAdvice.answeredAt,
+    })
+    .from(legalAdvice)
+    .where(eq(legalAdvice.userId, user.id))
+    .orderBy(desc(legalAdvice.createdAt))
+}
+
+export async function getMyLegalAdviceDetail(id: number) {
+  const user = await requireUser()
+  const [row] = await db
+    .select()
+    .from(legalAdvice)
+    .where(and(eq(legalAdvice.id, id), eq(legalAdvice.userId, user.id)))
+    .limit(1)
+  return row ?? null
+}
+
+/** Abonnement courant (actif, sinon en attente) et historique des paiements. */
+export async function getMySubscription() {
+  const user = await requireUser()
+  const subs = await db
+    .select()
+    .from(subscription)
+    .where(and(eq(subscription.userId, user.id), inArray(subscription.status, ["active", "pending"])))
+    .orderBy(desc(subscription.createdAt))
+  const current = subs.find((s) => s.status === "active") ?? subs.find((s) => s.status === "pending") ?? null
+
+  const payments = await db
+    .select({
+      id: payment.id,
+      reference: payment.reference,
+      amount: payment.amount,
+      status: payment.status,
+      createdAt: payment.createdAt,
+    })
+    .from(payment)
+    .where(and(eq(payment.userId, user.id), isNotNull(payment.subscriptionId)))
+    .orderBy(desc(payment.createdAt))
+    .limit(12)
+
+  return { current, payments }
+}
+
+export async function getMyCompanies() {
+  const user = await requireUser()
+  const companies = await db.select().from(company).where(eq(company.userId, user.id)).orderBy(asc(company.createdAt))
+  const obligations = companies.length
+    ? await db
+        .select()
+        .from(obligation)
+        .where(inArray(obligation.companyId, companies.map((c) => c.id)))
+        .orderBy(asc(obligation.dueDate))
+    : []
+  return { companies, obligations }
 }
