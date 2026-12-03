@@ -528,6 +528,20 @@ Dépendances : Vitest 4.1.12 (une version antérieure, dépendance pair de bette
 
 ---
 
+## 16 bis. Mise en production de la PR #15 (vérifié le 03/12/2026)
+
+**État constaté (lecture seule)** : la production Vercel sert le commit `0d2c330` (code d'avant l'audit). La base Neon de production (projet `legaldocbj`, organisation gérée par Vercel, branche `main`) a été créée par `db:push` : **aucune table de suivi des migrations**, il lui manque 3 clés étrangères et 6 index de 0000 et toute la migration 0001 (`twoFactor`, `paymentUrl`, `legalHold`). Données : 1 admin (e-mail non vérifié, sans 2FA), 3 démarches, 13 champs, rien d'autre ; toutes conformes aux nouvelles règles. `pnpm db:migrate` seul **échouerait**.
+
+**Procédure répétée avec succès sur une branche Neon jetable copiée de `main`** :
+1. `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f docs/sql/baseline-production.sql` : complète le schéma jusqu'à 0001 et enregistre 0000/0001 comme appliquées (idempotent, refuse une seconde exécution).
+2. `pnpm db:migrate` : applique 0002 et 0003.
+3. `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f docs/sql/validate-phase1-constraints.sql` : 0 anomalie, 31 contraintes validées.
+Résultat : schéma identique (297 éléments) à une base construite par les quatre migrations ; le code de la PR répond sur cette base (pages, `/api/health`, cron quotidien).
+
+**Variables Vercel absentes en production** : `NEXT_PUBLIC_APP_URL`, `FEDAPAY_ENVIRONMENT`, `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET` (la tâche de rétention échoue chaque jour en 503 depuis sa mise en place), `RESEND_API_KEY`, `EMAIL_FROM`, `BLOB_READ_WRITE_TOKEN` (le stockage passe par OIDC/`BLOB_STORE_ID`, suffisant côté serveur, mais le téléversement client de `/api/uploads` exige ce jeton), `ALERT_EMAIL` (facultatif). `NODE_ENV=production` : le paiement simulé reste bien interdit.
+
+**Ordre conseillé** : variables Vercel → rattrapage + migrations sur `main` → fusion de la PR (déploiement) → vérification de l'admin (e-mail vérifié, activation 2FA) → déclaration du webhook FedaPay.
+
 ## 17. Guide de prise en main
 
 ### Prérequis
