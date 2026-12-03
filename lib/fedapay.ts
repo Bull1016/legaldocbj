@@ -3,6 +3,7 @@ import "server-only"
 import { db } from "@/lib/db"
 import { documentType, payment, request, requestEvent, subscription, user } from "@/lib/db/schema"
 import { createAuditLog } from "@/lib/audit"
+import { logger } from "@/lib/logger"
 import { notifyPaymentConfirmed } from "@/lib/notifications"
 import { SUBSCRIPTION_PERIOD_DAYS, addDays } from "@/lib/plans"
 import { eq, and, desc, ne, sql } from "drizzle-orm"
@@ -285,7 +286,7 @@ export async function createFedaPayTransaction({
         error: "Transaction FedaPay créée, mais lien de paiement indisponible",
       }
     } catch (err) {
-      console.error("FedaPay API error:", err)
+      logger.error("Appel à l'API FedaPay en échec", { error: err, reference })
       const timedOut = err instanceof DOMException && err.name === "TimeoutError"
       return {
         success: false as const,
@@ -324,7 +325,7 @@ export async function syncPaymentWithFedaPay(reference: string) {
 
     if (tx.status === "approved") {
       if (Number(tx.amount) !== stored.amount || (tx.currency?.iso ?? "XOF") !== stored.currency) {
-        console.error("Montant FedaPay incohérent pour", reference)
+        logger.error("Montant FedaPay incohérent à la synchronisation", { reference, amount: tx.amount })
         return
       }
       await processPaymentSuccess({ reference, transactionId: String(tx.id), mode: tx.mode })
@@ -332,7 +333,7 @@ export async function syncPaymentWithFedaPay(reference: string) {
       await markPaymentFailed(reference, tx.status)
     }
   } catch (error) {
-    console.error("Synchronisation FedaPay impossible :", error)
+    logger.warn("Synchronisation FedaPay impossible", { reference, error })
   }
 }
 

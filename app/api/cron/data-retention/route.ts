@@ -9,6 +9,8 @@ import {
   notLike,
 } from "drizzle-orm"
 import { NextResponse } from "next/server"
+import { alertOps } from "@/lib/alerts"
+import { logger } from "@/lib/logger"
 import { createAuditLog } from "@/lib/audit"
 import { db } from "@/lib/db"
 import {
@@ -30,7 +32,7 @@ function yearsAgo(years: number) {
   return date
 }
 
-export async function GET(incomingRequest: Request) {
+async function run(incomingRequest: Request) {
   const cronSecret = process.env.CRON_SECRET
   if (!cronSecret) {
     return NextResponse.json({ error: "CRON_SECRET non configuré" }, { status: 503 })
@@ -60,7 +62,7 @@ export async function GET(incomingRequest: Request) {
       if (value.fileUrl) await del(value.fileUrl)
       removableValueIds.push(value.id)
     } catch (error) {
-      console.error(`Failed to delete retained blob for request value ${value.id}:`, error)
+      logger.error("Suppression d'une pièce arrivée à échéance impossible", { requestValueId: value.id, error })
     }
   }
   if (removableValueIds.length > 0) {
@@ -130,4 +132,16 @@ export async function GET(incomingRequest: Request) {
     accountsAnonymized: inactiveUsers.length,
     paymentsDeleted: expiredPayments.length,
   })
+}
+
+export async function GET(incomingRequest: Request) {
+  const started = Date.now()
+  try {
+    const response = await run(incomingRequest)
+    if (response.ok) logger.info("Tâche de conservation des données terminée", { job: "cron-data-retention", durationMs: Date.now() - started })
+    return response
+  } catch (error) {
+    await alertOps("cron-data-retention", "Tâche de conservation des données en échec", { error, durationMs: Date.now() - started })
+    return NextResponse.json({ error: "Échec de la tâche" }, { status: 500 })
+  }
 }

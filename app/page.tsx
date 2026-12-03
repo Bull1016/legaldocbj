@@ -53,10 +53,11 @@ export default async function HomePage() {
             <div className="relative">
               <div className="overflow-hidden rounded-2xl border border-border shadow-sm">
                 <Image
-                  src="/hero-legal.png"
+                  src="/hero-legal.webp"
                   alt="Bureau de services juridiques avec documents officiels organisés"
                   width={720}
                   height={560}
+                  sizes="(min-width: 1024px) 560px, 100vw"
                   className="h-full w-full object-cover"
                   priority
                 />

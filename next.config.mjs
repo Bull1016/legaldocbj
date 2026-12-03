@@ -38,7 +38,8 @@ const nextConfig = {
     root: __dirname,
   },
   images: {
-    unoptimized: true,
+    // Optimisation active : AVIF/WebP redimensionnés selon l'écran (public souvent en 3G/4G).
+    formats: ["image/avif", "image/webp"],
   },
   poweredByHeader: false,
   async redirects() {

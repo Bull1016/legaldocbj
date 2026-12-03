@@ -4,6 +4,8 @@ import { db } from "@/lib/db"
 import { payment } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
 import { verifyFedaPayWebhook } from "@/lib/fedapay-webhook"
+import { alertOps } from "@/lib/alerts"
+import { logger } from "@/lib/logger"
 
 export async function POST(req: Request) {
   try {
@@ -20,12 +22,14 @@ export async function POST(req: Request) {
     try {
       body = verifyFedaPayWebhook(rawBody, signature, webhookSecret)
     } catch (sigErr) {
-      console.error("Signature webhook FedaPay invalide:", sigErr)
+      // Pas d'alerte : n'importe qui peut appeler l'URL. Une rafale se verra dans les logs.
+      logger.warn("Webhook FedaPay : signature invalide", { error: sigErr })
       return NextResponse.json({ error: "Signature invalide" }, { status: 401 })
     }
 
     // FedaPay webhook payload standard structure
-    const eventType = body.event || body.type
+    // FedaPay place le type dans `name` (ex. "transaction.approved") ; `event`/`type` par prudence.
+    const eventType = body.name || body.event || body.type
     const transaction = body.entity || body.data?.transaction || body.transaction
 
     if (!transaction) {
@@ -45,10 +49,18 @@ export async function POST(req: Request) {
       if (reference) {
         const [storedPayment] = await db.select().from(payment).where(eq(payment.reference, reference))
         if (!storedPayment) {
+          logger.warn("Webhook FedaPay : paiement inconnu", { reference, transactionId })
           return NextResponse.json({ error: "Paiement introuvable" }, { status: 404 })
         }
 
         if (storedPayment.amount !== providerAmount || storedPayment.currency !== providerCurrency) {
+          // Événement signé mais incohérent : à examiner (configuration ou fraude).
+          await alertOps("fedapay-montant-incoherent", "Webhook FedaPay signé avec un montant ou une devise incohérents", {
+            reference,
+            transactionId,
+            attendu: { amount: storedPayment.amount, currency: storedPayment.currency },
+            recu: { amount: providerAmount, currency: providerCurrency },
+          })
           return NextResponse.json({ error: "Incohérence du montant ou de la devise" }, { status: 400 })
         }
 
@@ -58,6 +70,7 @@ export async function POST(req: Request) {
           mode,
           amount: providerAmount,
         })
+        logger.info("Paiement validé par webhook", { reference, transactionId, amount: providerAmount })
       }
     }
 
@@ -74,7 +87,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ received: true })
   } catch (error) {
-    console.error("Webhook FedaPay Error:", error)
-    return NextResponse.json({ error: "Webhook error" }, { status: 400 })
+    // Erreur de traitement (base, code) : 500 pour que FedaPay renvoie l'événement.
+    await alertOps("fedapay-webhook", "Échec du traitement d'un webhook FedaPay", { error })
+    return NextResponse.json({ error: "Webhook error" }, { status: 500 })
   }
 }

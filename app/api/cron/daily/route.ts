@@ -1,5 +1,7 @@
 import { and, eq, gt, isNotNull, isNull, lte } from "drizzle-orm"
 import { NextResponse } from "next/server"
+import { alertOps } from "@/lib/alerts"
+import { logger } from "@/lib/logger"
 import { createAuditLog } from "@/lib/audit"
 import { db } from "@/lib/db"
 import { company, obligation, subscription, user } from "@/lib/db/schema"
@@ -10,7 +12,7 @@ const OBLIGATION_REMINDER_DAYS = 7
 const BATCH_SIZE = 200
 
 // Tâche quotidienne (vercel.json) : échéance des abonnements et rappels.
-export async function GET(incomingRequest: Request) {
+async function run(incomingRequest: Request) {
   const cronSecret = process.env.CRON_SECRET
   if (!cronSecret) {
     return NextResponse.json({ error: "CRON_SECRET non configuré" }, { status: 503 })
@@ -124,4 +126,16 @@ export async function GET(incomingRequest: Request) {
   })
 
   return NextResponse.json(summary)
+}
+
+export async function GET(incomingRequest: Request) {
+  const started = Date.now()
+  try {
+    const response = await run(incomingRequest)
+    if (response.ok) logger.info("Tâche quotidienne (abonnements, rappels) terminée", { job: "cron-daily", durationMs: Date.now() - started })
+    return response
+  } catch (error) {
+    await alertOps("cron-daily", "Tâche quotidienne (abonnements, rappels) en échec", { error, durationMs: Date.now() - started })
+    return NextResponse.json({ error: "Échec de la tâche" }, { status: 500 })
+  }
 }

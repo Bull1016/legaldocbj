@@ -21,9 +21,14 @@ pnpm db:generate             # génère une migration SQL depuis lib/db/schema.t
 pnpm db:migrate              # applique les migrations (jamais db:push sur une base partagée)
 pnpm db:seed                 # données de démonstration (lit .env)
 pnpm admin:create [email] [motDePasse] [nom]   # premier admin (sinon ADMIN_MAIL/ADMIN_PASS)
+pnpm test                    # tests unitaires (Vitest)
+TEST_DATABASE_URL=… pnpm test:integration   # vraie base PostgreSQL LOCALE dédiée (vidée)
+E2E_DATABASE_URL=… pnpm test:e2e            # Playwright (lance pnpm dev sur :3200, base vidée)
 ```
 
-- Il n'y a pas encore de tests. La CI (`.github/workflows/ci.yml`) lance lint, typecheck, contrôle des migrations, build et audit.
+- Tests : `tests/unit` (sans base), `tests/integration` (session simulée via `vi.mock("@/lib/session")`, helpers dans `helpers.ts`), `tests/e2e` (comptes dans `users.ts`, base préparée par `prepare-db.ts`). Les suites d'intégration et E2E refusent une base non locale.
+- La CI (`.github/workflows/ci.yml`) lance lint, typecheck, tests unitaires, contrôle des migrations, build, audit, puis intégration et E2E sur un service PostgreSQL.
+- Toute correction de bug touchant paiement, webhook, cron ou droits d'accès s'accompagne d'un test.
 - Prettier est configuré mais pas encore appliqué au code : ne pas lancer `pnpm format` dans un commit fonctionnel.
 - E-mails en local : sans `RESEND_API_KEY`, ils sont écrits dans la console du serveur avec leurs liens complets.
 
@@ -57,6 +62,10 @@ lib/
   fedapay-webhook.ts  Vérification HMAC de la signature webhook (remplace le SDK fedapay)
   uploads.ts      Liste blanche des types, propriété des blobs, vérification des magic bytes
   audit.ts        createAuditLog
+  logger.ts       Logs JSON structurés (secrets masqués) : utiliser logger.* plutôt que console.* côté serveur
+  alerts.ts       alertOps() : log + e-mail à ALERT_EMAIL (webhook, cron, incohérences)
+instrumentation.ts  onRequestError : journalise toute erreur serveur avec son digest
+tests/            unit, integration, e2e (voir Commandes)
   db/             index.ts (pool + drizzle), schema.ts, seed.ts
 scripts/          seed.ts, create-admin.ts (lancés via tsx --env-file=.env)
 drizzle/          Migrations SQL + snapshots (à commiter)
@@ -94,7 +103,8 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Dans une page, utiliser `getSessionUser()` + `redirect()` : `requireUser()` lève une exception (réservé aux actions).
 - `useSearchParams` doit être entouré d'un `<Suspense>`.
 - Navigation externe (URL FedaPay) : `window.location.assign`, pas `router.push`.
-- Images : `next/image`, fichiers légers (WebP/AVIF).
+- Images : `next/image` (optimisation active), fichiers légers (WebP/AVIF).
+- Boutons d'envoi des formulaires client : désactivés tant que `useHydrated()` est faux (sinon soumission HTML native et saisie perdue).
 
 ### UI
 - Composants Base UI : utiliser la prop **`render`**, **jamais `asChild`** (Radix, bloqué par ESLint). Exemple : `<Button nativeButton={false} render={<Link href="/x" />}>Texte</Button>`, ou `<Link className={buttonVariants()}>`.
@@ -111,7 +121,7 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Une démarche (`document_type`) a des champs dynamiques (`document_field`) ; les réponses sont dans `request_value`, l'historique dans `request_event`.
 - `document_field.options` : `jsonb` (`string[]`), utilisé seulement pour le type `select`.
 - Paiement à la soumission : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
-- FedaPay : la ressource est sous la clé `"v1/transaction"` (utiliser `extractFedaPayTransaction`) ; `callback_url` = page de retour client, le webhook se configure dans le tableau de bord FedaPay.
+- FedaPay : le type d'événement webhook est dans `name` ; la ressource API est sous la clé `"v1/transaction"` (utiliser `extractFedaPayTransaction`) ; `callback_url` = page de retour client, le webhook se configure dans le tableau de bord FedaPay.
 - Abonnement : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
 - Articles en Markdown (`components/markdown.tsx`), jamais de HTML brut.
 - Le webhook FedaPay fait foi : il vérifie signature, montant et devise, puis appelle `processPaymentSuccess` (ou `markPaymentFailed`). La page de retour revérifie aussi le statut auprès de FedaPay.
@@ -120,7 +130,7 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 
 ## Variables d'environnement
 
-Voir `.env.exemple`. Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (sert au callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`. `RESEND_API_KEY` et `EMAIL_FROM` sont indispensables en production (vérification d'e-mail, mot de passe oublié). Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `STAFF_2FA_OPTIONAL=true` (dev uniquement). Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
+Voir `.env.exemple`. Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (sert au callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`. `RESEND_API_KEY` et `EMAIL_FROM` sont indispensables en production (vérification d'e-mail, mot de passe oublié). Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `ALERT_EMAIL` (alertes d'exploitation), `STAFF_2FA_OPTIONAL=true` (dev uniquement). Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
 
 ## Pièges connus (à corriger, voir `docs/AUDIT.md` §16)
 

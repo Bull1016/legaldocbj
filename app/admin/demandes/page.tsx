@@ -41,7 +41,7 @@ export default async function AdminRequestsPage({
       <Card className="overflow-hidden">
         {requests.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-12 text-center text-muted-foreground">
-            <FolderOpen className="h-12 w-12 mb-3 text-slate-300" />
+            <FolderOpen className="h-12 w-12 mb-3 text-muted-foreground/40" />
             <p className="text-base font-medium">Aucune demande trouvée</p>
             <p className="text-sm text-muted-foreground mt-1">
               Les demandes soumises par les clients apparaîtront ici.
@@ -49,32 +49,32 @@ export default async function AdminRequestsPage({
           </div>
         ) : (
           <Table>
-            <TableHeader className="bg-slate-50">
+            <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead className="pl-6 font-semibold text-slate-700">Référence</TableHead>
-                <TableHead className="font-semibold text-slate-700">Démarche</TableHead>
-                <TableHead className="font-semibold text-slate-700">Client</TableHead>
-                <TableHead className="font-semibold text-slate-700">Date de création</TableHead>
-                <TableHead className="font-semibold text-slate-700">Statut</TableHead>
-                <TableHead className="pr-6 text-right font-semibold text-slate-700">Actions</TableHead>
+                <TableHead className="pl-6 font-semibold text-foreground">Référence</TableHead>
+                <TableHead className="font-semibold text-foreground">Démarche</TableHead>
+                <TableHead className="font-semibold text-foreground">Client</TableHead>
+                <TableHead className="font-semibold text-foreground">Date de création</TableHead>
+                <TableHead className="font-semibold text-foreground">Statut</TableHead>
+                <TableHead className="pr-6 text-right font-semibold text-foreground">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {requests.map((req) => (
-                <TableRow key={req.id} className="hover:bg-slate-50/50">
-                  <TableCell className="pl-6 font-mono text-xs font-semibold text-slate-600">
+                <TableRow key={req.id} className="hover:bg-muted/40">
+                  <TableCell className="pl-6 font-mono text-xs font-semibold text-muted-foreground">
                     {req.reference}
                   </TableCell>
-                  <TableCell className="font-medium text-slate-900">
+                  <TableCell className="font-medium text-foreground">
                     {req.documentTypeName || "Démarche inconnue"}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col">
-                      <span className="text-sm font-medium text-slate-900">{req.clientName}</span>
+                      <span className="text-sm font-medium text-foreground">{req.clientName}</span>
                       <span className="text-xs text-muted-foreground">{req.clientEmail}</span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-slate-600 text-sm">
+                  <TableCell className="text-muted-foreground text-sm">
                     {new Date(req.createdAt).toLocaleDateString("fr-FR")} à{" "}
                     {new Date(req.createdAt).toLocaleTimeString("fr-FR", {
                       hour: "2-digit",

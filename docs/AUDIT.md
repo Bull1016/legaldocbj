@@ -434,12 +434,12 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 | Lint | ✅ ESLint 9 + `eslint-config-next` (Phase 1) | Traiter les 12 avertissements |
 | Formatage | Prettier configuré, pas encore appliqué | `pnpm format` dans un commit dédié, puis `lint-staged` |
 | Typecheck | ✅ Vérifié au build + `pnpm typecheck` (Phase 0) | Intégrer à la CI |
-| Tests unitaires | Aucun | Vitest : `lib/roles.ts`, `lib/status.ts`, `lib/fedapay.ts` (montants, idempotence), validation webhook |
-| Tests d'intégration | Aucun | Vitest + base Postgres éphémère (Testcontainers, ou branche Neon) pour les server actions |
-| Tests E2E | Aucun | Playwright : inscription → demande → traitement agent → téléchargement ; souscription en sandbox |
+| Tests unitaires | ✅ Vitest (Phase 3) | Vitest : `lib/roles.ts`, `lib/status.ts`, `lib/fedapay.ts` (montants, idempotence), validation webhook |
+| Tests d'intégration | ✅ Vitest + PostgreSQL (Phase 3) | Vitest + base Postgres éphémère (Testcontainers, ou branche Neon) pour les server actions |
+| Tests E2E | ✅ Playwright (Phase 3) | Playwright : inscription → demande → traitement agent → téléchargement ; souscription en sandbox |
 | CI | ✅ GitHub Actions (Phase 1) : lint, typecheck, migrations, build, audit | Ajouter les tests |
 | Dépendances | ✅ Dependabot (Phase 1) | — |
-| Observabilité | `console.log` | Sentry (ou équivalent) + logs structurés ; alerte si le cron ou le webhook échoue |
+| Observabilité | ✅ Logs JSON, `onRequestError`, `/api/health`, alertes e-mail (Phase 3) | Sentry (ou équivalent) + logs structurés ; alerte si le cron ou le webhook échoue |
 | Environnements | `.env` unique | Variables Vercel par environnement (dev / preview / prod), base distincte par environnement |
 
 **Déploiement Vercel — points d'attention**
@@ -510,11 +510,21 @@ Migration `drizzle/0003_phase2-product.sql` : colonnes de suivi (réponses, rés
 **Non vérifié** : paiement FedaPay réel (sandbox avec clé) et webhook signé, envoi Resend, téléversement Blob, résiliation dans le navigateur.
 **Reste à décider côté métier** : autres droits liés aux offres (consultations incluses, formalités illimitées), achat à l'unité des modèles payants, export PDF/DOCX des modèles.
 
-### Phase 3 — Qualité continue
-23. Tests unitaires et E2E sur les parcours critiques (démarche, paiement, webhook, cron).
-24. Performance : stats agrégées, suppression des N+1, pagination, `React.cache` sur la session, images optimisées.
-25. Finir la migration vers les jetons de couleur (mode sombre) et harmoniser les composants du back-office.
-26. Observabilité (Sentry, alertes sur webhook et cron).
+### Phase 3 — Qualité continue ✅ réalisée le 03/12/2026
+23. ✅ **Tests** (61 au total, tous verts) :
+    - **Unitaires** (Vitest, `pnpm test`, 31 tests) : signature HMAC du webhook (rejeu, corps modifié, rotation de secret), lecture des réponses FedaPay, règles du paiement simulé, transitions de statut, rôles, propriété des blobs (préfixe, remontée de chemin, hôtes étrangers), `runAction`, masquage des secrets dans les logs.
+    - **Intégration** (`pnpm test:integration`, 25 tests, vraie base PostgreSQL ; refus de tourner sur une base non locale car les tables sont vidées) : paiement d'une démarche (unicité, idempotence, montant, prix modifié, refus), abonnements (30 jours, renouvellement cumulatif), route webhook signée, tâche quotidienne, server actions (anonyme, client, 2FA du personnel, rôles, champs étrangers, pièce d'un autre client, options de liste, transitions, archivage des champs).
+    - **E2E** (Playwright, `pnpm test:e2e`, 5 tests) : en-têtes de sécurité, redirections des pages protégées, FAQ, modèle réservé absent du HTML, et parcours complet démarche payante → paiement → agent « Infos requises » → journal → modification → re-soumission sans repaiement.
+    - CI : job `checks` (lint, typecheck, unitaires, migrations, build, audit) puis job `integration-e2e` avec un service PostgreSQL 16.
+    - **Bug FedaPay trouvé par les tests** : le webhook lisait le type d'événement dans `event`/`type`, alors que FedaPay l'envoie dans `name` ; un vrai webhook était ignoré. Corrigé.
+    - **Bug UX trouvé par l'E2E** : un clic sur « Soumettre » avant l'hydratation de React déclenchait une soumission HTML native qui perdait la saisie (fréquent sur réseau lent). Les boutons d'envoi des formulaires de demande et de connexion sont désactivés jusqu'à l'hydratation (`lib/use-hydrated.ts`).
+24. ✅ Performance : image d'accueil 1,4 Mo PNG → 47 Ko WebP, optimisation `next/image` réactivée (AVIF/WebP, `sizes`), favicon SVG 93 → 43 Ko (rendu identique). Les points de la Phase 1 (requêtes agrégées, N+1, pagination, `React.cache`) restent en place.
+25. ✅ Plus aucune couleur codée en dur (`slate-*`, `emerald-*`, etc.) dans `app/` et `components/` ; plus de `<select>` natif ; champ fichier relié à son libellé.
+26. ✅ Observabilité sans fournisseur imposé : logs JSON structurés avec masquage des secrets (`lib/logger.ts`), `instrumentation.ts` › `onRequestError` (toute erreur serveur journalisée avec son digest, celui affiché sur la page d'erreur), sonde `GET /api/health`, alertes e-mail à `ALERT_EMAIL` (`lib/alerts.ts`, anti-rafale 15 min) sur échec du webhook FedaPay (qui répond désormais 500 pour être relivré), montant incohérent, et échec des tâches cron. Brancher Sentry ou un drain de logs Vercel reste possible sans changer le code métier.
+
+Dépendances : Vitest 4.1.12 (une version antérieure, dépendance pair de better-auth, apportait 2 vulnérabilités critiques). `pnpm audit --prod` : 1 modérée (esbuild via drizzle-kit, outil de développement).
+
+**Reste ouvert** : 16 avertissements ESLint (imports inutilisés), application de Prettier dans un commit dédié, désactivation avant hydratation à étendre aux autres formulaires, branchement d'un moniteur externe sur `/api/health`, éventuel Sentry.
 
 ---
 

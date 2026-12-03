@@ -40,28 +40,28 @@ export default async function AdminDashboardPage() {
           value={stats.requests.submitted + stats.requests.inReview}
           description="En attente ou en cours de traitement"
           icon={Clock}
-          color="text-amber-600 bg-amber-50"
+          color="text-warning bg-warning/10"
         />
         <StatCard
           title="En attente d'infos"
           value={stats.requests.needInfo}
           description="Demandes nécessitant des précisions client"
           icon={AlertTriangle}
-          color="text-blue-600 bg-blue-50"
+          color="text-primary bg-primary/10"
         />
         <StatCard
           title="Demandes terminées"
           value={stats.requests.completed}
           description="Dossiers finalisés avec succès"
           icon={CheckCircle}
-          color="text-emerald-600 bg-emerald-50"
+          color="text-success bg-success/10"
         />
         <StatCard
           title="Utilisateurs inscrits"
           value={stats.users.total}
           description="Comptes clients et agents créés"
           icon={Users}
-          color="text-violet-600 bg-violet-50"
+          color="text-accent-foreground bg-accent"
         />
       </div>
 
@@ -80,7 +80,7 @@ export default async function AdminDashboardPage() {
 
           {recentRequests.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center text-muted-foreground">
-              <FolderOpen className="h-10 w-10 mb-2 text-slate-300" />
+              <FolderOpen className="h-10 w-10 mb-2 text-muted-foreground/40" />
               <p className="text-sm">Aucune demande enregistrée pour le moment.</p>
             </div>
           ) : (
@@ -116,19 +116,19 @@ export default async function AdminDashboardPage() {
 
             <div className="space-y-3">
               <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/demandes" />}>
-                <FolderOpen className="h-4 w-4 text-slate-500" />
+                <FolderOpen className="h-4 w-4 text-muted-foreground" />
                 Consulter les demandes
               </Button>
 
               {isUserAdmin && (
                 <>
                   <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/utilisateurs" />}>
-                    <Users className="h-4 w-4 text-slate-500" />
+                    <Users className="h-4 w-4 text-muted-foreground" />
                     Modifier les rôles utilisateurs
                   </Button>
 
                   <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/demarches" />}>
-                    <FileText className="h-4 w-4 text-slate-500" />
+                    <FileText className="h-4 w-4 text-muted-foreground" />
                     Gérer les démarches & formulaires
                   </Button>
                 </>

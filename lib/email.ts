@@ -1,3 +1,5 @@
+import { logger } from "@/lib/logger"
+
 export interface EmailOptions {
   to: string
   subject: string
@@ -30,7 +32,7 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
 
       if (!response.ok) {
         const errText = await response.text()
-        console.error("Resend API error status:", response.status)
+        logger.error("Resend a refusé l'e-mail", { status: response.status, subject })
         return { success: false, error: errText }
       } else {
         if (process.env.NODE_ENV === "development") {
@@ -42,7 +44,7 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
       }
     } catch (error) {
       clearTimeout(timeoutId)
-      console.error("Failed to send email via Resend:", error)
+      logger.error("Envoi via Resend impossible", { subject, error })
       return { success: false, error: String(error) }
     }
   }

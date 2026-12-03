@@ -18,6 +18,7 @@ import { toast } from "sonner"
 import { upload } from "@vercel/blob/client"
 import { createRequest, updateRequest } from "@/app/actions/requests"
 import { formatPrice } from "@/lib/status"
+import { useHydrated } from "@/lib/use-hydrated"
 
 export type FormField = {
   id: number
@@ -66,6 +67,7 @@ export function RequestForm({
 }) {
   const [companyId, setCompanyId] = useState<string>(NO_COMPANY)
   const router = useRouter()
+  const hydrated = useHydrated()
   const [submitting, setSubmitting] = useState(false)
   const [state, setState] = useState<Record<number, FieldState>>(() =>
     Object.fromEntries(
@@ -233,8 +235,10 @@ export function RequestForm({
                   )}
                   {fs.fileName ?? "Choisir un fichier"}
                   <input
+                    id={`field-${field.id}`}
                     type="file"
                     accept={ACCEPTED_TYPES.join(",")}
+                    disabled={fs.uploading || !hydrated}
                     className="sr-only"
                     onChange={(e) => handleFile(field, e.target.files?.[0])}
                   />
@@ -256,14 +260,14 @@ export function RequestForm({
       })}
 
       <div className="mt-2 flex flex-wrap gap-3">
-        <Button type="submit" disabled={submitting}>
+        <Button type="submit" disabled={submitting || !hydrated}>
           {submitting
             ? "Envoi…"
             : needsPayment && price > 0
               ? `Soumettre et payer ${formatPrice(price)}`
               : "Soumettre ma demande"}
         </Button>
-        <Button type="button" variant="outline" disabled={submitting} onClick={() => handleSubmit(false)}>
+        <Button type="button" variant="outline" disabled={submitting || !hydrated} onClick={() => handleSubmit(false)}>
           Enregistrer le brouillon
         </Button>
       </div>

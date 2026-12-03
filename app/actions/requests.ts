@@ -12,6 +12,7 @@ import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { startRequestPayment } from "@/lib/fedapay"
 import { del } from "@vercel/blob"
+import { logger } from "@/lib/logger"
 
 function generateReference() {
   const y = new Date().getFullYear()
@@ -291,7 +292,7 @@ export async function updateRequest(rawInput: unknown): Promise<ActionResult<{ i
     const keptUrls = new Set(rows.flatMap((r) => (r.fileUrl ? [r.fileUrl] : [])))
     const replaced = existing.flatMap((v) => (v.fileUrl && !keptUrls.has(v.fileUrl) ? [v.fileUrl] : []))
     if (replaced.length > 0) {
-      await del(replaced).catch((error) => console.error("Suppression des anciennes pièces impossible :", error))
+      await del(replaced).catch((error) => logger.warn("Suppression des anciennes pièces impossible", { requestId: input.id, error }))
     }
 
     const outcome = needsPayment ? await startPaymentOutcome(input.id, user) : {}

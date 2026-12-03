@@ -1,5 +1,6 @@
 import { headers } from "next/headers"
 import { db } from "@/lib/db"
+import { logger } from "@/lib/logger"
 import { auditLog } from "@/lib/db/schema"
 
 type DatabaseClient = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -46,6 +47,7 @@ export async function createAuditLog({
       ipAddress: ipAddress || (await getRequestIp()),
     })
   } catch (error) {
-    console.error("Failed to create audit log:", error)
+    // Le journal d'audit ne doit jamais faire échouer l'action, mais sa perte doit se voir.
+    logger.error("Écriture du journal d'audit impossible", { action, entityType, entityId, error })
   }
 }

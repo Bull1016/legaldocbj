@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation"
 import { ZodError } from "zod"
 import { ActionError } from "@/lib/action-error"
 import type { ActionResult } from "@/lib/action-result"
+import { logger } from "@/lib/logger"
 
 export { ActionError }
 
@@ -35,7 +36,7 @@ export async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T
     if (isUniqueViolation(error)) {
       return { ok: false, error: "Cette valeur est déjà utilisée." }
     }
-    console.error("Server action error:", error)
+    logger.error("Erreur inattendue dans une server action", { error })
     return { ok: false, error: "Une erreur inattendue est survenue. Réessayez plus tard." }
   }
 }

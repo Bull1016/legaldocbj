@@ -40,35 +40,35 @@ export default async function AdminUsersPage({
       <Card className="overflow-hidden">
         {users.length === 0 ? (
           <div className="flex flex-col items-center justify-center p-12 text-center text-muted-foreground">
-            <Users className="h-12 w-12 mb-3 text-slate-300" />
+            <Users className="h-12 w-12 mb-3 text-muted-foreground/40" />
             <p className="text-base font-medium">Aucun utilisateur trouvé</p>
           </div>
         ) : (
           <Table>
-            <TableHeader className="bg-slate-50">
+            <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead className="pl-6 font-semibold text-slate-700">Nom complet</TableHead>
-                <TableHead className="font-semibold text-slate-700">Adresse e-mail</TableHead>
-                <TableHead className="font-semibold text-slate-700">Inscrit le</TableHead>
-                <TableHead className="font-semibold text-slate-700">Rôle actuel</TableHead>
-                <TableHead className="font-semibold text-slate-700">2FA</TableHead>
-                <TableHead className="pr-6 text-right font-semibold text-slate-700">Modifier le rôle</TableHead>
+                <TableHead className="pl-6 font-semibold text-foreground">Nom complet</TableHead>
+                <TableHead className="font-semibold text-foreground">Adresse e-mail</TableHead>
+                <TableHead className="font-semibold text-foreground">Inscrit le</TableHead>
+                <TableHead className="font-semibold text-foreground">Rôle actuel</TableHead>
+                <TableHead className="font-semibold text-foreground">2FA</TableHead>
+                <TableHead className="pr-6 text-right font-semibold text-foreground">Modifier le rôle</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {users.map((u) => (
-                <TableRow key={u.id} className="hover:bg-slate-50/50">
+                <TableRow key={u.id} className="hover:bg-muted/40">
                   <TableCell className="pl-6">
-                    <span className="font-medium text-slate-900">{u.name}</span>
+                    <span className="font-medium text-foreground">{u.name}</span>
                   </TableCell>
-                  <TableCell className="text-sm text-slate-600">
+                  <TableCell className="text-sm text-muted-foreground">
                     {u.email}
                   </TableCell>
-                  <TableCell className="text-sm text-slate-600">
+                  <TableCell className="text-sm text-muted-foreground">
                     {new Date(u.createdAt).toLocaleDateString("fr-FR")}
                   </TableCell>
                   <TableCell>
-                    <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground bg-muted px-2 py-0.5 rounded">
                       {u.role}
                     </span>
                   </TableCell>

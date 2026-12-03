@@ -2,6 +2,7 @@ import "server-only"
 
 import { sendEmail } from "@/lib/email"
 import { escapeHtml } from "@/lib/html"
+import { logger } from "@/lib/logger"
 import { formatPrice, STATUS_LABELS, type RequestStatus } from "@/lib/status"
 
 // E-mails transactionnels. Toujours appelés APRÈS la transaction SQL ;
@@ -32,7 +33,7 @@ async function safeSend(to: string, subject: string, html: string) {
   try {
     await sendEmail({ to, subject, html })
   } catch (error) {
-    console.error("Envoi d'e-mail impossible :", error)
+    logger.error("Envoi d'e-mail impossible", { subject, error })
   }
 }
 

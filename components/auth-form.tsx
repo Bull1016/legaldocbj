@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { authClient, authErrorMessage } from "@/lib/auth-client"
 import { MailCheck } from "lucide-react"
+import { useHydrated } from "@/lib/use-hydrated"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -19,6 +20,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const next = requestedNext?.startsWith("/") && !requestedNext.startsWith("//")
     ? requestedNext
     : "/dashboard"
+  const hydrated = useHydrated()
   const [loading, setLoading] = useState(false)
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
@@ -222,7 +224,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
             )}
           </div>
 
-          <Button type="submit" disabled={loading} className="mt-1 w-full">
+          <Button type="submit" disabled={loading || !hydrated} className="mt-1 w-full">
             {loading ? "Veuillez patienter…" : isSignUp ? "Créer mon compte" : "Se connecter"}
           </Button>
         </form>
