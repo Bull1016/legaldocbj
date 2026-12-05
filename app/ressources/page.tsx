@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, isNull } from "drizzle-orm"
 import { ArrowRight, BookOpen, Calendar, Tag } from "lucide-react"
 import { db } from "@/lib/db"
 import { resourceArticle } from "@/lib/db/schema"
@@ -19,7 +19,9 @@ export default async function RessourcesPage() {
       createdAt: resourceArticle.createdAt,
     })
     .from(resourceArticle)
-    .where(and(eq(resourceArticle.published, true), eq(resourceArticle.country, "BJ")))
+    .where(
+      and(eq(resourceArticle.published, true), eq(resourceArticle.country, "BJ"), isNull(resourceArticle.archivedAt))
+    )
     .orderBy(desc(resourceArticle.createdAt))
 
   return (

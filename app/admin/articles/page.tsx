@@ -3,6 +3,7 @@ import { Plus } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { buttonVariants } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { ArticlePublishedSwitch, ArticleRowActions } from "@/components/article-row-controls"
 import { adminGetArticles } from "@/lib/admin-queries"
 import { getAdminPageUser } from "@/lib/authz"
 
@@ -29,23 +30,42 @@ export default async function AdminArticlesPage() {
               <TableHead className="pl-6">Titre</TableHead>
               <TableHead>Catégorie</TableHead>
               <TableHead>Modifié le</TableHead>
-              <TableHead className="pr-6">État</TableHead>
+              <TableHead>État</TableHead>
+              <TableHead className="w-16 pr-6 text-right">
+                <span className="sr-only">Actions</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {articles.map((a) => (
-              <TableRow key={a.id}>
-                <TableCell className="pl-6">
-                  <Link href={`/admin/articles/${a.id}`} className="font-medium hover:underline">
-                    {a.title}
-                  </Link>
-                  <span className="block text-xs text-muted-foreground">/ressources/{a.slug}</span>
+            {articles.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={5} className="py-10 text-center text-sm text-muted-foreground">
+                  Aucun article pour le moment.
                 </TableCell>
-                <TableCell className="text-sm text-muted-foreground">{a.category}</TableCell>
-                <TableCell className="text-sm text-muted-foreground">{a.updatedAt.toLocaleDateString("fr-FR")}</TableCell>
-                <TableCell className="pr-6 text-sm">{a.published ? "Publié" : "Brouillon"}</TableCell>
               </TableRow>
-            ))}
+            )}
+            {articles.map((a) => {
+              // Seuls ces champs vont aux composants client.
+              const row = { id: a.id, title: a.title, published: a.published }
+              return (
+                <TableRow key={a.id}>
+                  <TableCell className="pl-6">
+                    <Link href={`/admin/articles/${a.id}`} className="font-medium hover:underline">
+                      {a.title}
+                    </Link>
+                    <span className="block text-xs text-muted-foreground">/ressources/{a.slug}</span>
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{a.category}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{a.updatedAt.toLocaleDateString("fr-FR")}</TableCell>
+                  <TableCell>
+                    <ArticlePublishedSwitch article={row} />
+                  </TableCell>
+                  <TableCell className="pr-6 text-right">
+                    <ArticleRowActions article={row} />
+                  </TableCell>
+                </TableRow>
+              )
+            })}
           </TableBody>
         </Table>
       </Card>

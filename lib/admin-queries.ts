@@ -1,6 +1,6 @@
 import "server-only"
 
-import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/lib/db"
 import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
 import { alias } from "drizzle-orm/pg-core"
@@ -281,11 +281,16 @@ export async function adminGetArticles() {
       updatedAt: resourceArticle.updatedAt,
     })
     .from(resourceArticle)
+    .where(isNull(resourceArticle.archivedAt))
     .orderBy(desc(resourceArticle.updatedAt))
 }
 
 export async function adminGetArticle(id: number) {
   await requireAdmin()
-  const [row] = await db.select().from(resourceArticle).where(eq(resourceArticle.id, id)).limit(1)
+  const [row] = await db
+    .select()
+    .from(resourceArticle)
+    .where(and(eq(resourceArticle.id, id), isNull(resourceArticle.archivedAt)))
+    .limit(1)
   return row ?? null
 }

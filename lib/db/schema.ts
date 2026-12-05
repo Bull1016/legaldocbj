@@ -443,6 +443,8 @@ export const resourceArticle = pgTable("resource_article", {
   content: text("content").notNull(),
   country: text("country").notNull().default("BJ"),
   published: boolean("published").notNull().default(true),
+  // Suppression = archivage : l'article sort des listes et de /ressources mais reste en base (récupérable).
+  archivedAt: timestamp("archivedAt"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 })

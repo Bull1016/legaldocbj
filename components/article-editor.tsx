@@ -11,6 +11,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { createCategoryAction } from "@/app/actions/categories"
 import { saveResourceArticleAction } from "@/app/actions/content"
 import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
+import { HelpTooltip } from "@/components/help-tooltip"
+import { MarkdownEditor } from "@/components/markdown-editor"
+import { useHydrated } from "@/lib/use-hydrated"
 
 function slugify(text: string) {
   return text
@@ -44,12 +47,19 @@ export function ArticleEditor({
   const [summary, setSummary] = useState(article?.summary ?? "")
   const [content, setContent] = useState(article?.content ?? "")
   const [published, setPublished] = useState(article?.published ?? false)
+  const [contentError, setContentError] = useState(false)
   const [saving, setSaving] = useState(false)
+  const hydrated = useHydrated()
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (categoryId === null) {
       toast.error("La catégorie est obligatoire")
+      return
+    }
+    if (!content.trim()) {
+      setContentError(true)
+      toast.error("Le contenu est obligatoire")
       return
     }
     setSaving(true)
@@ -78,23 +88,29 @@ export function ArticleEditor({
   }
 
   return (
-    <form onSubmit={onSubmit} className="max-w-3xl space-y-5">
-      <div className="space-y-1.5">
-        <Label htmlFor="art-title">Titre</Label>
-        <Input
-          id="art-title"
-          value={title}
-          onChange={(e) => {
-            setTitle(e.target.value)
-            if (!article) setSlug(slugify(e.target.value))
-          }}
-          required
-          maxLength={200}
-        />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+    <form onSubmit={onSubmit} className="space-y-6">
+      <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-1.5">
-          <Label htmlFor="art-slug">Adresse (slug)</Label>
+          <Label htmlFor="art-title">Titre</Label>
+          <Input
+            id="art-title"
+            value={title}
+            onChange={(e) => {
+              setTitle(e.target.value)
+              if (!article) setSlug(slugify(e.target.value))
+            }}
+            required
+            maxLength={200}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="art-slug">Adresse (slug)</Label>
+            <HelpTooltip field="Adresse (slug)">
+              Fin de l&apos;adresse de l&apos;article : /ressources/<strong>{slug || "mon-article"}</strong>. Lettres
+              minuscules, chiffres et tirets. La modifier casse les liens déjà partagés.
+            </HelpTooltip>
+          </div>
           <Input id="art-slug" value={slug} onChange={(e) => setSlug(e.target.value)} required maxLength={150} />
         </div>
         <div className="space-y-1.5">
@@ -113,22 +129,24 @@ export function ArticleEditor({
         <Textarea id="art-summary" value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} maxLength={500} />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="art-content">Contenu (Markdown)</Label>
-        <Textarea
+        {/* Pas de htmlFor : la zone d'édition n'est pas un champ natif ; elle est reliée par aria-labelledby. */}
+        <Label id="art-content-label">Contenu</Label>
+        <MarkdownEditor
           id="art-content"
+          labelledBy="art-content-label"
           value={content}
-          onChange={(e) => setContent(e.target.value)}
-          rows={20}
-          className="font-mono text-xs"
-          required
-          placeholder={"## Titre de section\n\nParagraphe, **gras**, listes avec - …"}
+          onChange={(markdown) => {
+            setContent(markdown)
+            if (markdown.trim()) setContentError(false)
+          }}
+          invalid={contentError}
+          placeholder="Rédigez l'article : utilisez la barre d'outils pour les titres, listes et liens."
         />
-        <p className="text-xs text-muted-foreground">Le HTML n&apos;est pas interprété : utilisez la syntaxe Markdown.</p>
       </div>
       <label className="flex items-center gap-2 text-sm">
         <Switch checked={published} onCheckedChange={setPublished} /> Publié
       </label>
-      <Button type="submit" disabled={saving}>
+      <Button type="submit" disabled={saving || !hydrated}>
         {saving ? "Enregistrement…" : "Enregistrer l'article"}
       </Button>
     </form>

@@ -77,7 +77,9 @@ Les points sont regroupés en lots livrables séparément (une PR par lot vers `
 
 ---
 
-## Lot 5 — Back-office : articles (#10, #15a, #15b, #16, #17)
+## Lot 5 — Back-office : articles (#10, #15a, #15b, #16, #17) — ✅ fait (2026-12-05)
+
+> Bilan : éditeur Tiptap v3 + `@tiptap/markdown` (`components/markdown-editor.tsx`), limité à ce que rend `components/markdown.tsx` (##/###, gras, italique, listes, citation, séparateur, liens http(s)/mailto/chemin interne) ; Markdown nettoyé par `cleanEditorMarkdown` (`lib/markdown.ts`). Les articles existants sont relus et réécrits à l'identique. Suppression = `archiveResourceArticleAction` (colonne `archivedAt`, migration 0005) : article exclu des listes, de `/ressources` et de l'édition, slug conservé. Pas encore d'écran « Archivés / Restaurer » (question ouverte ci-dessous).
 
 - **#10** Formulaire en pleine largeur (même traitement que les modèles).
 - **#15a** Catégorie → `CategoryCombobox` (domaine « articles »).

@@ -1,6 +1,6 @@
 "use server"
 
-import { and, eq, ne } from "drizzle-orm"
+import { and, eq, isNull, ne } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
@@ -192,7 +192,7 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
 
     const result = await db.transaction(async (tx) => {
       const [conflict] = await tx
-        .select({ id: resourceArticle.id })
+        .select({ id: resourceArticle.id, archivedAt: resourceArticle.archivedAt })
         .from(resourceArticle)
         .where(
           input.id
@@ -200,7 +200,13 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
             : eq(resourceArticle.slug, input.slug)
         )
         .limit(1)
-      if (conflict) throw new ActionError(`Le slug « ${input.slug} » est déjà utilisé`)
+      if (conflict) {
+        throw new ActionError(
+          conflict.archivedAt
+            ? `Le slug « ${input.slug} » est déjà utilisé par un article archivé`
+            : `Le slug « ${input.slug} » est déjà utilisé`
+        )
+      }
 
       const category = await resolveCategory("resource_article", input.categoryId, tx)
       const values = {
@@ -217,7 +223,7 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
         const [previous] = await tx
           .select({ slug: resourceArticle.slug })
           .from(resourceArticle)
-          .where(eq(resourceArticle.id, input.id))
+          .where(and(eq(resourceArticle.id, input.id), isNull(resourceArticle.archivedAt)))
           .limit(1)
         if (!previous) throw new ActionError("Article introuvable")
         await tx.update(resourceArticle).set({ ...values, updatedAt: new Date() }).where(eq(resourceArticle.id, input.id))
@@ -246,5 +252,83 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
     if (result.previousSlug) revalidatePath(`/ressources/${result.previousSlug}`)
     revalidatePath("/admin/articles")
     return { id: result.id }
+  })
+}
+
+const articleIdSchema = z.number({ error: "Identifiant invalide" }).int().positive("Identifiant invalide")
+
+/** Article non archivé, verrouillé jusqu'à la fin de la transaction. */
+async function lockActiveArticle(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id: number) {
+  const [row] = await tx
+    .select({ slug: resourceArticle.slug, published: resourceArticle.published })
+    .from(resourceArticle)
+    .where(and(eq(resourceArticle.id, id), isNull(resourceArticle.archivedAt)))
+    .limit(1)
+    .for("update")
+  if (!row) throw new ActionError("Article introuvable")
+  return row
+}
+
+function revalidateArticle(slug: string) {
+  revalidatePath("/ressources")
+  revalidatePath(`/ressources/${slug}`)
+  revalidatePath("/admin/articles")
+}
+
+/** Publie ou dépublie un article (interrupteur « État » de la liste). */
+export async function setArticlePublishedAction(id: number, published: boolean): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = z.object({ id: articleIdSchema, published: z.boolean({ error: "État invalide" }) }).parse({ id, published })
+    const slug = await db.transaction(async (tx) => {
+      const current = await lockActiveArticle(tx, input.id)
+      await tx
+        .update(resourceArticle)
+        .set({ published: input.published, updatedAt: new Date() })
+        .where(eq(resourceArticle.id, input.id))
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "RESOURCE_ARTICLE_SAVED",
+          entityType: "resource_article",
+          entityId: input.id,
+          details: { slug: current.slug, before: { published: current.published }, after: { published: input.published } },
+        },
+        tx
+      )
+      return current.slug
+    })
+    revalidateArticle(slug)
+    return undefined
+  })
+}
+
+/** « Supprime » un article : archivage (retiré des listes et de /ressources, conservé en base). */
+export async function archiveResourceArticleAction(id: number): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const articleId = articleIdSchema.parse(id)
+    const slug = await db.transaction(async (tx) => {
+      const current = await lockActiveArticle(tx, articleId)
+      const now = new Date()
+      await tx.update(resourceArticle).set({ archivedAt: now, updatedAt: now }).where(eq(resourceArticle.id, articleId))
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "RESOURCE_ARTICLE_ARCHIVED",
+          entityType: "resource_article",
+          entityId: articleId,
+          details: { slug: current.slug, published: current.published },
+        },
+        tx
+      )
+      return current.slug
+    })
+    revalidateArticle(slug)
+    return undefined
   })
 }

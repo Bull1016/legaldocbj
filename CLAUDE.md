@@ -124,7 +124,7 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Paiement à la soumission : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
 - FedaPay : le type d'événement webhook est dans `name` ; la ressource API est sous la clé `"v1/transaction"` (utiliser `extractFedaPayTransaction`) ; `callback_url` = page de retour client, le webhook se configure dans le tableau de bord FedaPay.
 - Abonnement : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
-- Articles en Markdown (`components/markdown.tsx`), jamais de HTML brut.
+- Articles en Markdown (rendu `components/markdown.tsx`, saisie WYSIWYG `components/markdown-editor.tsx` qui produit du Markdown), jamais de HTML brut. Suppression d'un article = archivage (`archivedAt`) : toute lecture ou écriture d'article filtre `archivedAt IS NULL`.
 - Le webhook FedaPay fait foi : il vérifie signature, montant et devise, puis appelle `processPaymentSuccess` (ou `markPaymentFailed`). La page de retour revérifie aussi le statut auprès de FedaPay.
 - Tâche quotidienne `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7).
 - Rétention (cron quotidien) : pièces des demandes clôturées supprimées après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans, sauf `legalHold`.

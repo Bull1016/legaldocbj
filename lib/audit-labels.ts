@@ -17,6 +17,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   DATA_RETENTION_COMPLETED: "Tâche de conservation",
   LEGAL_TEMPLATE_SAVED: "Modèle juridique enregistré",
   RESOURCE_ARTICLE_SAVED: "Article enregistré",
+  RESOURCE_ARTICLE_ARCHIVED: "Article supprimé (archivé)",
   CATEGORY_CREATED: "Catégorie créée",
 }
 
