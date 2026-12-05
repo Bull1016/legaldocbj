@@ -5,6 +5,8 @@ import { db } from "@/lib/db"
 import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
 import { alias } from "drizzle-orm/pg-core"
 import { requireAdmin, requireStaff } from "@/lib/authz"
+import type { CategoryDomain } from "@/lib/categories"
+import { listCategories } from "@/lib/category-store"
 
 // Lectures du back-office. Ce ne sont pas des server actions : elles sont appelées
 // depuis des Server Components et revérifient malgré tout le rôle.
@@ -142,6 +144,7 @@ export async function adminGetDocumentTypes() {
       slug: documentType.slug,
       description: documentType.description,
       category: documentType.category,
+      categoryId: documentType.categoryId,
       price: documentType.price,
       active: documentType.active,
       country: documentType.country,
@@ -248,6 +251,11 @@ export async function staffGetLegalAdviceDetail(id: number) {
       : Promise.resolve([] as { name: string }[]),
   ])
   return { advice: row, client, assignees, answeredByName: answeredBy?.name ?? null }
+}
+
+export async function adminGetCategories(domain: CategoryDomain) {
+  await requireAdmin()
+  return listCategories(domain)
 }
 
 export async function adminGetTemplates() {

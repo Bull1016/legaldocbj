@@ -28,7 +28,17 @@ Les points sont regroupés en lots livrables séparément (une PR par lot vers `
 
 ---
 
-## Lot 2 — Catégories en base (#4, #11, #15a)
+## Lot 2 — Catégories en base (#4, #11, #15a) — ✅ fait (2026-12-05)
+
+> Réalisé : table `category` (`domain`, index unique `(domain, lower(name))`), migration `0004_categories`
+> (reprise des catégories existantes, doublons de casse fusionnés en gardant l'orthographe la plus
+> utilisée et pas tout en majuscules), FK `NOT VALID` + `docs/sql/validate-categories-constraints.sql`,
+> action `createCategoryAction` (admin, idempotente), `categoryId` vérifié par domaine dans les trois
+> sauvegardes, `CategoryCombobox` branché sur les trois formulaires, seed et tests d'intégration.
+> **Écart au point 4 ci-dessous :** les pages publiques lisent toujours la colonne texte `category`,
+> recopiée à chaque enregistrement depuis la catégorie choisie. C'est sans risque tant qu'on ne peut pas
+> renommer une catégorie ; un écran de renommage imposera de passer les lectures par la jointure
+> (puis de supprimer la colonne texte).
 
 État actuel : `document_type.category`, `legal_template.category`, `resource_article.category` sont des `text` libres.
 

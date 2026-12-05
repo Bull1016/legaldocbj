@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { createCategoryAction } from "@/app/actions/categories"
 import { saveLegalTemplateAction } from "@/app/actions/content"
+import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
 import type { TemplateField } from "@/lib/db/schema"
 
 /** Une ligne par champ : `cle | Libellé | exemple (facultatif)`. */
@@ -29,11 +31,13 @@ function serializeFields(fields: TemplateField[]) {
 
 export function TemplateEditor({
   template,
+  categories,
 }: {
+  categories: CategoryOption[]
   template?: {
     id: number
     title: string
-    category: string
+    categoryId: number | null
     description: string | null
     fields: TemplateField[] | null
     content: string
@@ -44,7 +48,7 @@ export function TemplateEditor({
 }) {
   const router = useRouter()
   const [title, setTitle] = useState(template?.title ?? "")
-  const [category, setCategory] = useState(template?.category ?? "")
+  const [categoryId, setCategoryId] = useState<number | null>(template?.categoryId ?? null)
   const [description, setDescription] = useState(template?.description ?? "")
   const [fieldsText, setFieldsText] = useState(serializeFields(template?.fields ?? []))
   const [content, setContent] = useState(template?.content ?? "")
@@ -55,12 +59,16 @@ export function TemplateEditor({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (categoryId === null) {
+      toast.error("La catégorie est obligatoire")
+      return
+    }
     setSaving(true)
     try {
       const result = await saveLegalTemplateAction({
         id: template?.id,
         title,
-        category,
+        categoryId,
         description,
         fields: parseFields(fieldsText),
         content,
@@ -91,13 +99,13 @@ export function TemplateEditor({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="tpl-category">Catégorie</Label>
-          <Input
+          <CategoryCombobox
             id="tpl-category"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            categories={categories}
+            value={categoryId}
+            onValueChange={setCategoryId}
+            onCreate={(name) => createCategoryAction({ domain: "legal_template", name })}
             placeholder="Statuts, Contrats, Procès-verbaux…"
-            required
-            maxLength={100}
           />
         </div>
       </div>

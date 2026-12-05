@@ -120,6 +120,7 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Statuts d'une demande : `draft → submitted → in_review → need_info ↔ submitted → completed | rejected`.
 - Une démarche (`document_type`) a des champs dynamiques (`document_field`) ; les réponses sont dans `request_value`, l'historique dans `request_event`.
 - `document_field.options` : `jsonb` (`string[]`), utilisé seulement pour le type `select`.
+- Catégories (démarches, modèles d'actes, articles) : table `category` avec un `domain` (`CATEGORY_DOMAINS`, `lib/categories.ts`), création réservée aux admins (`createCategoryAction`). Les contenus stockent `categoryId` (vérifié par domaine via `resolveCategory`, `lib/category-store.ts`) **et** une copie du nom dans la colonne texte `category`, lue par les pages publiques : toujours écrire les deux.
 - Paiement à la soumission : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
 - FedaPay : le type d'événement webhook est dans `name` ; la ressource API est sous la clé `"v1/transaction"` (utiliser `extractFedaPayTransaction`) ; `callback_url` = page de retour client, le webhook se configure dans le tableau de bord FedaPay.
 - Abonnement : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.

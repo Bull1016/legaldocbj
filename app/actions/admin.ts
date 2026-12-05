@@ -8,6 +8,7 @@ import { documentField, documentType, request, requestEvent, requestValue, user 
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
+import { resolveCategory } from "@/lib/category-store"
 import { notifyRequestStatusChanged } from "@/lib/notifications"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import { ROLES, isStaff } from "@/lib/roles"
@@ -232,7 +233,7 @@ const documentTypeSchema = z.object({
     .max(100, "Slug trop long")
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Le slug ne doit contenir que des lettres minuscules, chiffres et tirets"),
   description: z.string().trim().max(2000, "Description trop longue").optional(),
-  category: z.string().trim().max(100, "Catégorie trop longue").optional(),
+  categoryId: idSchema.nullable().optional(),
   price: z
     .number({ error: "Prix invalide" })
     .int("Le prix doit être un nombre entier (XOF)")
@@ -255,6 +256,7 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
         .where(eq(documentType.slug, input.slug))
         .limit(1)
       if (existing) throw new ActionError(`Le slug "${input.slug}" est déjà utilisé par une autre démarche.`)
+      const category = input.categoryId ? await resolveCategory("document_type", input.categoryId, tx) : null
 
       const [row] = await tx
         .insert(documentType)
@@ -262,7 +264,8 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
           name: input.name,
           slug: input.slug,
           description: input.description || null,
-          category: input.category || null,
+          category: category?.name ?? null,
+          categoryId: category?.id ?? null,
           price: input.price,
           active: input.active,
           createdBy: me.id,
@@ -307,6 +310,7 @@ export async function adminUpdateDocumentType(id: number, rawInput: DocumentType
         .where(and(eq(documentType.slug, input.slug), ne(documentType.id, typeId)))
         .limit(1)
       if (other) throw new ActionError(`Le slug "${input.slug}" est déjà utilisé par une autre démarche.`)
+      const category = input.categoryId ? await resolveCategory("document_type", input.categoryId, tx) : null
 
       await tx
         .update(documentType)
@@ -314,7 +318,8 @@ export async function adminUpdateDocumentType(id: number, rawInput: DocumentType
           name: input.name,
           slug: input.slug,
           description: input.description || null,
-          category: input.category || null,
+          category: category?.name ?? null,
+          categoryId: category?.id ?? null,
           price: input.price,
           active: input.active,
           updatedAt: new Date(),

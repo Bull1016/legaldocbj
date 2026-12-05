@@ -8,6 +8,7 @@ import { legalTemplate, resourceArticle } from "@/lib/db/schema"
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
+import { resolveCategory } from "@/lib/category-store"
 import { requireAdmin } from "@/lib/authz"
 
 // Back-office des contenus : modèles d'actes et articles (admin uniquement).
@@ -16,7 +17,7 @@ const templateSchema = z
   .object({
     id: z.number().int().positive().optional(),
     title: z.string().trim().min(1, "Le titre est obligatoire").max(200),
-    category: z.string().trim().min(1, "La catégorie est obligatoire").max(100),
+    categoryId: z.number({ error: "La catégorie est obligatoire" }).int().positive("La catégorie est obligatoire"),
     description: z.string().trim().max(1000).optional(),
     fields: z
       .array(
@@ -47,9 +48,8 @@ export async function saveLegalTemplateAction(raw: TemplateInput): Promise<Actio
   return runAction(async () => {
     const me = await requireAdmin()
     const input = templateSchema.parse(raw)
-    const values = {
+    const baseValues = {
       title: input.title,
-      category: input.category,
       description: input.description || null,
       fields: input.fields.map((f) => ({ key: f.key, label: f.label, ...(f.placeholder ? { placeholder: f.placeholder } : {}) })),
       content: input.content,
@@ -59,6 +59,8 @@ export async function saveLegalTemplateAction(raw: TemplateInput): Promise<Actio
     }
 
     const id = await db.transaction(async (tx) => {
+      const category = await resolveCategory("legal_template", input.categoryId, tx)
+      const values = { ...baseValues, category: category.name, categoryId: category.id }
       let savedId: number
       if (input.id) {
         const [updated] = await tx
@@ -101,7 +103,7 @@ const articleSchema = z.object({
     .trim()
     .max(150)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Slug invalide (lettres minuscules, chiffres et tirets)"),
-  category: z.string().trim().min(1, "La catégorie est obligatoire").max(100),
+  categoryId: z.number({ error: "La catégorie est obligatoire" }).int().positive("La catégorie est obligatoire"),
   summary: z.string().trim().max(500).optional(),
   content: z.string().trim().min(1, "Le contenu est obligatoire").max(100000),
   published: z.boolean(),
@@ -126,10 +128,12 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
         .limit(1)
       if (conflict) throw new ActionError(`Le slug « ${input.slug} » est déjà utilisé`)
 
+      const category = await resolveCategory("resource_article", input.categoryId, tx)
       const values = {
         title: input.title,
         slug: input.slug,
-        category: input.category,
+        category: category.name,
+        categoryId: category.id,
         summary: input.summary || null,
         content: input.content,
         published: input.published,

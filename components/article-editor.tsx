@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { createCategoryAction } from "@/app/actions/categories"
 import { saveResourceArticleAction } from "@/app/actions/content"
+import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
 
 function slugify(text: string) {
   return text
@@ -22,12 +24,14 @@ function slugify(text: string) {
 
 export function ArticleEditor({
   article,
+  categories,
 }: {
+  categories: CategoryOption[]
   article?: {
     id: number
     title: string
     slug: string
-    category: string
+    categoryId: number | null
     summary: string | null
     content: string
     published: boolean
@@ -36,7 +40,7 @@ export function ArticleEditor({
   const router = useRouter()
   const [title, setTitle] = useState(article?.title ?? "")
   const [slug, setSlug] = useState(article?.slug ?? "")
-  const [category, setCategory] = useState(article?.category ?? "")
+  const [categoryId, setCategoryId] = useState<number | null>(article?.categoryId ?? null)
   const [summary, setSummary] = useState(article?.summary ?? "")
   const [content, setContent] = useState(article?.content ?? "")
   const [published, setPublished] = useState(article?.published ?? false)
@@ -44,13 +48,17 @@ export function ArticleEditor({
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (categoryId === null) {
+      toast.error("La catégorie est obligatoire")
+      return
+    }
     setSaving(true)
     try {
       const result = await saveResourceArticleAction({
         id: article?.id,
         title,
         slug,
-        category,
+        categoryId,
         summary,
         content,
         published,
@@ -91,7 +99,13 @@ export function ArticleEditor({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="art-category">Catégorie</Label>
-          <Input id="art-category" value={category} onChange={(e) => setCategory(e.target.value)} required maxLength={100} />
+          <CategoryCombobox
+            id="art-category"
+            categories={categories}
+            value={categoryId}
+            onValueChange={setCategoryId}
+            onCreate={(name) => createCategoryAction({ domain: "resource_article", name })}
+          />
         </div>
       </div>
       <div className="space-y-1.5">

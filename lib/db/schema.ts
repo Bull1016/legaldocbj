@@ -105,6 +105,27 @@ export const twoFactor = pgTable(
 // Application tables
 // ---------------------------------------------------------------------------
 
+// Catégories gérées en base (démarches, modèles d'actes, articles), une liste par domaine.
+// Domaines autorisés : voir CATEGORY_DOMAINS dans lib/categories.ts (à garder synchronisé avec le CHECK).
+// Le nom est aussi recopié dans la colonne texte `category` des contenus (lecture publique).
+export const contentCategory = pgTable(
+  "category",
+  {
+    id: serial("id").primaryKey(),
+    domain: text("domain").notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("category_domain_name_unique").on(table.domain, sql`lower(${table.name})`),
+    check(
+      "category_domain_check",
+      sql`${table.domain} in ('document_type', 'legal_template', 'resource_article')`
+    ),
+  ]
+)
+
 // A document type = a "démarche" the platform offers (e.g. Casier judiciaire, Création SARL...).
 export const documentType = pgTable(
   "document_type",
@@ -114,6 +135,7 @@ export const documentType = pgTable(
   slug: text("slug").notNull().unique(),
   description: text("description"),
   category: text("category"),
+  categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
   price: integer("price").notNull().default(0), // in XOF
   active: boolean("active").notNull().default(true),
   country: text("country").notNull().default("BJ"),
@@ -315,6 +337,7 @@ export const legalTemplate = pgTable(
     id: serial("id").primaryKey(),
     title: text("title").notNull(),
     category: text("category").notNull(), // "Statuts", "Contrats", "Procès-verbaux", "Conformité"
+    categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
     description: text("description"),
     fields: jsonb("fields").$type<TemplateField[]>(), // champs à remplir ; {{key}} dans content
     content: text("content").notNull(), // texte brut avec marqueurs {{key}} et {{date}}
@@ -415,6 +438,7 @@ export const resourceArticle = pgTable("resource_article", {
   title: text("title").notNull(),
   slug: text("slug").notNull().unique(),
   category: text("category").notNull(), // "Guides", "Droit des Sociétés", "Fiscalité", "OHADA"
+  categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
   summary: text("summary"),
   content: text("content").notNull(),
   country: text("country").notNull().default("BJ"),

@@ -19,6 +19,8 @@ import {
   TableCell,
 } from "@/components/ui/table"
 import { adminCreateDocumentType, adminUpdateDocumentType } from "@/app/actions/admin"
+import { createCategoryAction } from "@/app/actions/categories"
+import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
 import { formatPrice } from "@/lib/status"
 import Link from "next/link"
 
@@ -28,6 +30,7 @@ type DocTypeItem = {
   slug: string
   description: string | null
   category: string | null
+  categoryId: number | null
   price: number
   active: boolean
   fieldCount: number
@@ -35,7 +38,13 @@ type DocTypeItem = {
 
 // La liste vient des props (pas d'état local) : router.refresh() après une écriture
 // renvoie la liste à jour depuis le serveur.
-export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
+export function DemarchesManager({
+  demarches,
+  categories,
+}: {
+  demarches: DocTypeItem[]
+  categories: CategoryOption[]
+}) {
   const router = useRouter()
 
   // Form States
@@ -46,7 +55,7 @@ export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
   const [name, setName] = useState("")
   const [slug, setSlug] = useState("")
   const [description, setDescription] = useState("")
-  const [category, setCategory] = useState("")
+  const [categoryId, setCategoryId] = useState<number | null>(null)
   const [priceXOF, setPriceXOF] = useState("0")
   const [active, setActive] = useState(true)
 
@@ -55,7 +64,7 @@ export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
     setName("")
     setSlug("")
     setDescription("")
-    setCategory("")
+    setCategoryId(null)
     setPriceXOF("0")
     setActive(true)
     setFormOpen(true)
@@ -66,7 +75,7 @@ export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
     setName(item.name)
     setSlug(item.slug)
     setDescription(item.description ?? "")
-    setCategory(item.category ?? "")
+    setCategoryId(item.categoryId)
     setPriceXOF(item.price.toString())
     setActive(item.active)
     setFormOpen(true)
@@ -116,7 +125,7 @@ export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
           name,
           slug,
           description,
-          category,
+          categoryId,
           price: priceValue,
           active,
         })
@@ -130,7 +139,7 @@ export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
           name,
           slug,
           description,
-          category,
+          categoryId,
           price: priceValue,
           active,
         })
@@ -203,11 +212,15 @@ export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="demarche-category">Catégorie</Label>
-                <Input
+                <CategoryCombobox
+                  // Remonté à chaque ouverture : la saisie repart de la catégorie de la démarche éditée.
+                  key={editingId ?? "nouvelle"}
                   id="demarche-category"
-                  placeholder="Ex: Personnel, Entreprise"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  categories={categories}
+                  value={categoryId}
+                  onValueChange={setCategoryId}
+                  onCreate={(name) => createCategoryAction({ domain: "document_type", name })}
+                  placeholder="Ex : Personnel, Entreprise"
                 />
               </div>
 
