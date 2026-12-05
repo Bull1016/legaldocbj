@@ -9,9 +9,10 @@ import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { COMPANY_STATUSES, LEGAL_FORMS, OBLIGATION_CATEGORIES } from "@/lib/company"
 import { requireUser } from "@/lib/session"
+import { publicIdSchema } from "@/lib/public-id"
 
 const companySchema = z.object({
-  id: z.number().int().positive().optional(),
+  id: publicIdSchema.optional(),
   name: z.string().trim().min(1, "La dénomination est obligatoire").max(200),
   legalForm: z.enum(LEGAL_FORMS, { error: "Forme juridique inconnue" }),
   status: z.enum(COMPANY_STATUSES),
@@ -29,7 +30,7 @@ const companySchema = z.object({
 
 export type CompanyInput = z.input<typeof companySchema>
 
-export async function saveCompanyAction(raw: CompanyInput): Promise<ActionResult<{ id: number }>> {
+export async function saveCompanyAction(raw: CompanyInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const me = await requireUser()
     const input = companySchema.parse(raw)
@@ -43,18 +44,21 @@ export async function saveCompanyAction(raw: CompanyInput): Promise<ActionResult
       address: input.address || null,
       city: input.city || "Cotonou",
     }
-    let id: number
+    let id: string
     if (input.id) {
       const [updated] = await db
         .update(company)
         .set({ ...values, updatedAt: new Date() })
-        .where(and(eq(company.id, input.id), eq(company.userId, me.id)))
-        .returning({ id: company.id })
+        .where(and(eq(company.publicId, input.id), eq(company.userId, me.id)))
+        .returning({ publicId: company.publicId })
       if (!updated) throw new ActionError("Entreprise introuvable")
-      id = updated.id
+      id = updated.publicId
     } else {
-      const [created] = await db.insert(company).values({ ...values, userId: me.id }).returning({ id: company.id })
-      id = created.id
+      const [created] = await db
+        .insert(company)
+        .values({ ...values, userId: me.id })
+        .returning({ publicId: company.publicId })
+      id = created.publicId
     }
     revalidatePath("/dashboard/entreprise")
     return { id }
@@ -62,8 +66,8 @@ export async function saveCompanyAction(raw: CompanyInput): Promise<ActionResult
 }
 
 const obligationSchema = z.object({
-  id: z.number().int().positive().optional(),
-  companyId: z.number().int().positive(),
+  id: publicIdSchema.optional(),
+  companyId: publicIdSchema,
   title: z.string().trim().min(1, "L'intitulé est obligatoire").max(200),
   description: z.string().trim().max(1000).optional(),
   category: z.enum(OBLIGATION_CATEGORIES),
@@ -72,20 +76,22 @@ const obligationSchema = z.object({
 
 export type ObligationInput = z.input<typeof obligationSchema>
 
-async function assertOwnCompany(companyId: number, userId: string) {
+/** Entreprise de l'utilisateur désignée par son UUID public → id interne. */
+async function ownCompanyId(companyPublicId: string, userId: string) {
   const [owned] = await db
     .select({ id: company.id })
     .from(company)
-    .where(and(eq(company.id, companyId), eq(company.userId, userId)))
+    .where(and(eq(company.publicId, companyPublicId), eq(company.userId, userId)))
     .limit(1)
   if (!owned) throw new ActionError("Entreprise introuvable")
+  return owned.id
 }
 
 export async function saveObligationAction(raw: ObligationInput): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireUser()
     const input = obligationSchema.parse(raw)
-    await assertOwnCompany(input.companyId, me.id)
+    const companyId = await ownCompanyId(input.companyId, me.id)
     // Échéance à midi UTC pour éviter les décalages de fuseau sur la date affichée.
     const dueDate = new Date(`${input.dueDate}T12:00:00Z`)
     if (Number.isNaN(dueDate.getTime())) throw new ActionError("Date invalide")
@@ -102,46 +108,51 @@ export async function saveObligationAction(raw: ObligationInput): Promise<Action
       const [updated] = await db
         .update(obligation)
         .set(values)
-        .where(and(eq(obligation.id, input.id), eq(obligation.companyId, input.companyId)))
+        .where(and(eq(obligation.publicId, input.id), eq(obligation.companyId, companyId)))
         .returning({ id: obligation.id })
       if (!updated) throw new ActionError("Obligation introuvable")
     } else {
-      await db.insert(obligation).values({ ...values, companyId: input.companyId })
+      await db.insert(obligation).values({ ...values, companyId })
     }
     revalidatePath("/dashboard/entreprise")
     return undefined
   })
 }
 
-async function ownObligation(obligationId: number, userId: string) {
+/** Obligation de l'utilisateur désignée par son UUID public → id interne. */
+async function ownObligation(obligationPublicId: string, userId: string) {
   const [row] = await db
     .select({ id: obligation.id })
     .from(obligation)
     .innerJoin(company, eq(company.id, obligation.companyId))
-    .where(and(eq(obligation.id, obligationId), eq(company.userId, userId)))
+    .where(and(eq(obligation.publicId, obligationPublicId), eq(company.userId, userId)))
     .limit(1)
   if (!row) throw new ActionError("Obligation introuvable")
+  return row.id
 }
 
-export async function setObligationDoneAction(obligationId: number, done: boolean): Promise<ActionResult> {
+export async function setObligationDoneAction(obligationId: string, done: boolean): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireUser()
-    const id = z.number().int().positive().parse(obligationId)
-    await ownObligation(id, me.id)
+    const input = z.object({ id: publicIdSchema, done: z.boolean() }).parse({ id: obligationId, done })
+    const id = await ownObligation(input.id, me.id)
     await db
       .update(obligation)
-      .set({ status: done ? "completed" : "pending", completedAt: done ? new Date() : null, updatedAt: new Date() })
+      .set({
+        status: input.done ? "completed" : "pending",
+        completedAt: input.done ? new Date() : null,
+        updatedAt: new Date(),
+      })
       .where(eq(obligation.id, id))
     revalidatePath("/dashboard/entreprise")
     return undefined
   })
 }
 
-export async function deleteObligationAction(obligationId: number): Promise<ActionResult> {
+export async function deleteObligationAction(obligationId: string): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireUser()
-    const id = z.number().int().positive().parse(obligationId)
-    await ownObligation(id, me.id)
+    const id = await ownObligation(publicIdSchema.parse(obligationId), me.id)
     await db.delete(obligation).where(eq(obligation.id, id))
     revalidatePath("/dashboard/entreprise")
     return undefined

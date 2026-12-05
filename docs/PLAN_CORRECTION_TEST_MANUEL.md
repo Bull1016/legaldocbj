@@ -89,7 +89,9 @@ Les points sont regroupés en lots livrables séparément (une PR par lot vers `
 
 ---
 
-## Lot 6 — UUID dans les liens (#7)
+## Lot 6 — UUID dans les liens (#7) — ✅ fait (2026-12-05)
+
+> Bilan : colonne `publicId` (uuid v4, `gen_random_uuid()`, unique) sur `document_type`, `request`, `request_value`, `company`, `legal_template`, `legal_advice`, `obligation`, `subscription`, `resource_article` (migration 0006, remplissage automatique des lignes existantes). Nommée en camelCase comme les autres colonnes métier. Décisions du 2026-12-05 : **anciens liens numériques → 404** (pas de redirection) ; **les actions reçoivent aussi l'UUID** (`publicIdSchema`, `lib/public-id.ts`) et résolvent l'id interne côté serveur, contrôle d'appartenance inchangé. Restent en id interne, parce qu'ils sont imbriqués dans un formulaire, revérifiés contre leur parent et jamais dans une URL : `fieldId` (champs d'une démarche) et `categoryId`. Liens des e-mails (statut, réponse, paiement) et retour FedaPay en UUID. Le journal d'audit garde l'id interne. Tests : `tests/integration/public-ids.test.ts`.
 
 État actuel : toutes les tables métier ont un `serial` comme clé ; les URL exposent ces entiers : `/dashboard/demandes/[id]`, `/dashboard/conseils/[id]`, `/admin/demandes|conseils|demarches|modeles|articles/[id]`, `/api/documents/[id]` (les articles publics et services utilisent déjà un `slug`).
 
@@ -120,7 +122,7 @@ Lot le plus lourd et le plus risqué (beaucoup de fichiers, liens dans les e-mai
 
 ## Questions encore ouvertes (non bloquantes, à trancher en cours de lot)
 
-- Anciens liens numériques (#7, e-mails déjà envoyés) : redirection 308 vers l'URL UUID pendant une période de transition, ou 404 ?
+- ~~Anciens liens numériques (#7)~~ : tranché le 2026-12-05 → 404.
 - Catégories des conseils juridiques et des obligations : restent-elles en dur ?
 - Faut-il un écran pour renommer / supprimer les catégories ?
 - Articles archivés : faut-il un filtre « Archivés » avec bouton « Restaurer » dans la liste ?

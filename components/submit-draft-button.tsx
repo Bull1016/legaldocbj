@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { submitRequest } from "@/app/actions/requests"
 import { toast } from "sonner"
 
-export function SubmitDraftButton({ requestId, label = "Soumettre la demande" }: { requestId: number; label?: string }) {
+export function SubmitDraftButton({ requestId, label = "Soumettre la demande" }: { requestId: string; label?: string }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
 

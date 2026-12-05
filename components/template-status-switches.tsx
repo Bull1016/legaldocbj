@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatPrice } from "@/lib/status"
 
-type TemplateRow = { id: number; title: string; published: boolean; isFree: boolean; price: number }
+type TemplateRow = { id: string; title: string; published: boolean; isFree: boolean; price: number }
 
 /** Colonne « État » : publié / brouillon. */
 export function TemplatePublishedSwitch({ template }: { template: TemplateRow }) {

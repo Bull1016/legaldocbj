@@ -28,7 +28,7 @@ export function TemplateEditor({
 }: {
   categories: CategoryOption[]
   template?: {
-    id: number
+    id: string
     title: string
     categoryId: number | null
     description: string | null

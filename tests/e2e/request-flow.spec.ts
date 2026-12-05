@@ -14,7 +14,8 @@ test("démarche payante de bout en bout", async ({ page }) => {
   await waitForHydration(page)
   await page.getByRole("button", { name: /Simuler le paiement/ }).click()
 
-  await expect(page).toHaveURL(/\/dashboard\/demandes\/\d+$/)
+  // Les liens portent l'UUID public de la demande, jamais l'id interne.
+  await expect(page).toHaveURL(/\/dashboard\/demandes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   await expect(page.getByText("Payée", { exact: true })).toBeVisible()
   await expect(page.getByText("Paiement reçu, demande soumise")).toBeVisible()
   const requestUrl = new URL(page.url()).pathname

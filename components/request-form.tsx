@@ -53,9 +53,10 @@ export function RequestForm({
   companies = [],
 }: {
   userId: string
-  documentTypeId: number
-  /** Présent en modification (brouillon ou « Infos requises »). */
-  requestId?: number
+  /** UUID public de la démarche. */
+  documentTypeId: string
+  /** UUID public, présent en modification (brouillon ou « Infos requises »). */
+  requestId?: string
   fields: FormField[]
   initialValues?: Record<string, string>
   initialFiles?: Record<number, { fileUrl: string; fileName: string | null }>
@@ -63,7 +64,7 @@ export function RequestForm({
   /** Faux si la demande est déjà payée (ex. « Infos requises »). */
   needsPayment?: boolean
   /** Entreprises du client, pour rattacher la demande (création uniquement). */
-  companies?: { id: number; name: string }[]
+  companies?: { id: string; name: string }[]
 }) {
   const [companyId, setCompanyId] = useState<string>(NO_COMPANY)
   const router = useRouter()
@@ -127,7 +128,7 @@ export function RequestForm({
         ? await updateRequest({ id: requestId, values, submit })
         : await createRequest({
             documentTypeId,
-            companyId: companyId === NO_COMPANY ? null : Number(companyId),
+            companyId: companyId === NO_COMPANY ? null : companyId,
             values,
             submit,
           })

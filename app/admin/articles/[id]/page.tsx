@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import { ArrowLeft } from "lucide-react"
 import { ArticleEditor } from "@/components/article-editor"
 import { adminGetCategories, adminGetArticle } from "@/lib/admin-queries"
@@ -13,9 +14,8 @@ export default async function AdminArticleEditPage({ params }: { params: Promise
   const categoriesPromise = adminGetCategories("resource_article") // en parallèle de la lecture du contenu
   let article = undefined
   if (id !== "nouveau") {
-    const articleId = Number(id)
-    if (!Number.isInteger(articleId)) notFound()
-    article = (await adminGetArticle(articleId)) ?? notFound()
+    const publicId = parsePublicId(id) ?? notFound()
+    article = (await adminGetArticle(publicId)) ?? notFound()
   }
   const categories = await categoriesPromise
   return (
@@ -24,7 +24,11 @@ export default async function AdminArticleEditPage({ params }: { params: Promise
         <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Articles
       </Link>
       <h2 className="font-serif text-3xl font-bold tracking-tight">{article ? article.title : "Nouvel article"}</h2>
-      <ArticleEditor article={article} categories={categories} />
+      <ArticleEditor
+        // UUID public en `id` : c'est lui que reçoit l'action d'enregistrement.
+        article={article && { ...article, id: article.publicId }}
+        categories={categories}
+      />
     </div>
   )
 }

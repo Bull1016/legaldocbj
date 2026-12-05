@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import { ArrowLeft } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
@@ -12,13 +13,12 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
   const user = await getSessionUser()
   if (!user) redirect("/sign-in?next=/dashboard")
   const { id } = await params
-  const requestId = Number(id)
-  if (!Number.isInteger(requestId)) notFound()
+  const publicId = parsePublicId(id) ?? notFound()
 
-  const detail = await getMyRequestDetail(requestId)
+  const detail = await getMyRequestDetail(publicId)
   if (!detail) notFound()
   const { request: req, documentType, values, fields } = detail
-  if (req.status !== "draft" && req.status !== "need_info") redirect(`/dashboard/demandes/${req.id}`)
+  if (req.status !== "draft" && req.status !== "need_info") redirect(`/dashboard/demandes/${req.publicId}`)
 
   const activeFields = fields.filter((f) => !f.archived)
   const initialValues = Object.fromEntries(
@@ -35,7 +35,7 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
   return (
     <DashboardShell user={user} nav={clientNav} title="Modifier la demande">
       <Link
-        href={`/dashboard/demandes/${req.id}`}
+        href={`/dashboard/demandes/${req.publicId}`}
         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour à la demande
@@ -45,8 +45,8 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
       <Card className="mt-6 max-w-2xl p-6">
         <RequestForm
           userId={user.id}
-          documentTypeId={req.documentTypeId}
-          requestId={req.id}
+          documentTypeId={documentType?.publicId ?? ""}
+          requestId={req.publicId}
           fields={activeFields}
           initialValues={initialValues}
           initialFiles={initialFiles}

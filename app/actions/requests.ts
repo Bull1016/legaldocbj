@@ -13,6 +13,7 @@ import type { ActionResult } from "@/lib/action-result"
 import { startRequestPayment } from "@/lib/fedapay"
 import { del } from "@vercel/blob"
 import { logger } from "@/lib/logger"
+import { publicIdSchema } from "@/lib/public-id"
 
 function generateReference() {
   const y = new Date().getFullYear()
@@ -28,8 +29,8 @@ const submittedValueSchema = z.object({
 })
 
 const createRequestSchema = z.object({
-  documentTypeId: z.number().int().positive(),
-  companyId: z.number().int().positive().nullish(),
+  documentTypeId: publicIdSchema,
+  companyId: publicIdSchema.nullish(),
   values: z.array(submittedValueSchema).max(100),
   submit: z.boolean(),
 })
@@ -139,7 +140,7 @@ async function startPaymentOutcome(requestId: number, user: { id: string; email:
 // Create a request for a document type and store submitted field values.
 export async function createRequest(
   rawInput: unknown
-): Promise<ActionResult<{ id: number; reference: string } & SubmitOutcome>> {
+): Promise<ActionResult<{ id: string; reference: string } & SubmitOutcome>> {
   return runAction(async () => {
     const user = await requireUser()
     const input = createRequestSchema.parse(rawInput)
@@ -147,35 +148,37 @@ export async function createRequest(
     const [docType] = await db
       .select()
       .from(documentType)
-      .where(and(eq(documentType.id, input.documentTypeId), eq(documentType.active, true)))
+      .where(and(eq(documentType.publicId, input.documentTypeId), eq(documentType.active, true)))
       .limit(1)
     if (!docType) throw new ActionError("Démarche introuvable")
 
+    let companyId: number | null = null
     if (input.companyId) {
       const [owned] = await db
         .select({ id: company.id })
         .from(company)
-        .where(and(eq(company.id, input.companyId), eq(company.userId, user.id)))
+        .where(and(eq(company.publicId, input.companyId), eq(company.userId, user.id)))
         .limit(1)
       if (!owned) throw new ActionError("Entreprise introuvable")
+      companyId = owned.id
     }
 
-    const rows = await buildValueRows(user.id, input.documentTypeId, input.values, input.submit)
+    const rows = await buildValueRows(user.id, docType.id, input.values, input.submit)
     const paid = input.submit && docType.price > 0
 
     const reference = generateReference()
-    const requestId = await db.transaction(async (tx) => {
+    const created = await db.transaction(async (tx) => {
       // Une collision de référence est rattrapée par runAction (contrainte d'unicité).
       const [created] = await tx
         .insert(request)
         .values({
           reference,
           userId: user.id,
-          documentTypeId: input.documentTypeId,
-          companyId: input.companyId ?? null,
+          documentTypeId: docType.id,
+          companyId,
           status: input.submit && !paid ? "submitted" : "draft",
         })
-        .returning({ id: request.id })
+        .returning({ id: request.id, publicId: request.publicId })
 
       if (rows.length > 0) {
         await tx.insert(requestValue).values(rows.map((r) => ({ ...r, requestId: created.id })))
@@ -188,30 +191,31 @@ export async function createRequest(
         type: input.submit && !paid ? "submitted" : "created",
         message: !input.submit ? "Brouillon créé" : paid ? "Demande créée, en attente de paiement" : "Demande soumise",
       })
-      return created.id
+      return created
     })
 
-    const outcome = paid ? await startPaymentOutcome(requestId, user) : {}
+    const outcome = paid ? await startPaymentOutcome(created.id, user) : {}
 
     revalidatePath("/dashboard")
-    return { id: requestId, reference, ...outcome }
+    return { id: created.publicId, reference, ...outcome }
   })
 }
 
 // Client submits a previously saved draft (or answers a "need_info" request).
-export async function submitRequest(id: number): Promise<ActionResult<SubmitOutcome>> {
+export async function submitRequest(id: string): Promise<ActionResult<SubmitOutcome>> {
   return runAction(async () => {
     const user = await requireUser()
-    const requestId = z.number().int().positive().parse(id)
+    const publicId = publicIdSchema.parse(id)
 
-    const { needsPayment } = await db.transaction(async (tx) => {
+    const { needsPayment, requestId } = await db.transaction(async (tx) => {
       const [row] = await tx
         .select({ req: request, price: documentType.price })
         .from(request)
         .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
-        .where(and(eq(request.id, requestId), eq(request.userId, user.id)))
+        .where(and(eq(request.publicId, publicId), eq(request.userId, user.id)))
         .limit(1)
       if (!row) throw new ActionError("Demande introuvable")
+      const requestId = row.req.id
       if (row.req.status !== "draft" && row.req.status !== "need_info") {
         throw new ActionError("Cette demande ne peut plus être soumise")
       }
@@ -228,25 +232,25 @@ export async function submitRequest(id: number): Promise<ActionResult<SubmitOutc
       const missing = fields.find((f) => f.required && !filled.has(f.id))
       if (missing) throw new ActionError(`Le champ "${missing.label}" est obligatoire`)
 
-      return submitInTx(tx, row.req, row.price, user)
+      return { ...(await submitInTx(tx, row.req, row.price, user)), requestId }
     })
 
     const outcome = needsPayment ? await startPaymentOutcome(requestId, user) : {}
 
-    revalidatePath(`/dashboard/demandes/${requestId}`)
+    revalidatePath(`/dashboard/demandes/${publicId}`)
     revalidatePath("/dashboard")
     return outcome
   })
 }
 
 const updateRequestSchema = z.object({
-  id: z.number().int().positive(),
+  id: publicIdSchema,
   values: z.array(submittedValueSchema).max(100),
   submit: z.boolean(),
 })
 
 /** Modification d'un brouillon ou d'une demande en « Infos requises ». */
-export async function updateRequest(rawInput: unknown): Promise<ActionResult<{ id: number } & SubmitOutcome>> {
+export async function updateRequest(rawInput: unknown): Promise<ActionResult<{ id: string } & SubmitOutcome>> {
   return runAction(async () => {
     const user = await requireUser()
     const input = updateRequestSchema.parse(rawInput)
@@ -255,31 +259,32 @@ export async function updateRequest(rawInput: unknown): Promise<ActionResult<{ i
       .select({ req: request, price: documentType.price })
       .from(request)
       .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
-      .where(and(eq(request.id, input.id), eq(request.userId, user.id)))
+      .where(and(eq(request.publicId, input.id), eq(request.userId, user.id)))
       .limit(1)
     if (!row) throw new ActionError("Demande introuvable")
     if (row.req.status !== "draft" && row.req.status !== "need_info") {
       throw new ActionError("Cette demande ne peut plus être modifiée")
     }
+    const requestId = row.req.id
 
-    const existing = await db.select().from(requestValue).where(eq(requestValue.requestId, input.id))
+    const existing = await db.select().from(requestValue).where(eq(requestValue.requestId, requestId))
     const knownFiles = new Map(
       existing.flatMap((v) => (v.fileUrl ? [[v.fieldId, { fileUrl: v.fileUrl, fileName: v.fileName }] as const] : []))
     )
     const rows = await buildValueRows(user.id, row.req.documentTypeId, input.values, input.submit, knownFiles)
 
     const { needsPayment } = await db.transaction(async (tx) => {
-      const [current] = await tx.select().from(request).where(eq(request.id, input.id)).for("update")
+      const [current] = await tx.select().from(request).where(eq(request.id, requestId)).for("update")
       if (!current || (current.status !== "draft" && current.status !== "need_info")) {
         throw new ActionError("Cette demande ne peut plus être modifiée")
       }
-      await tx.delete(requestValue).where(eq(requestValue.requestId, input.id))
+      await tx.delete(requestValue).where(eq(requestValue.requestId, requestId))
       if (rows.length > 0) {
-        await tx.insert(requestValue).values(rows.map((r) => ({ ...r, requestId: input.id })))
+        await tx.insert(requestValue).values(rows.map((r) => ({ ...r, requestId })))
       }
-      await tx.update(request).set({ updatedAt: new Date() }).where(eq(request.id, input.id))
+      await tx.update(request).set({ updatedAt: new Date() }).where(eq(request.id, requestId))
       await tx.insert(requestEvent).values({
-        requestId: input.id,
+        requestId,
         actorId: user.id,
         actorName: user.name,
         type: "updated",
@@ -292,10 +297,10 @@ export async function updateRequest(rawInput: unknown): Promise<ActionResult<{ i
     const keptUrls = new Set(rows.flatMap((r) => (r.fileUrl ? [r.fileUrl] : [])))
     const replaced = existing.flatMap((v) => (v.fileUrl && !keptUrls.has(v.fileUrl) ? [v.fileUrl] : []))
     if (replaced.length > 0) {
-      await del(replaced).catch((error) => logger.warn("Suppression des anciennes pièces impossible", { requestId: input.id, error }))
+      await del(replaced).catch((error) => logger.warn("Suppression des anciennes pièces impossible", { requestId, error }))
     }
 
-    const outcome = needsPayment ? await startPaymentOutcome(input.id, user) : {}
+    const outcome = needsPayment ? await startPaymentOutcome(requestId, user) : {}
 
     revalidatePath(`/dashboard/demandes/${input.id}`)
     revalidatePath("/dashboard")

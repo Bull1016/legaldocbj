@@ -6,6 +6,9 @@ import { auditLog, documentType } from "@/lib/db/schema"
 import { adminSetDocumentTypeActive } from "@/app/actions/admin"
 import { createDocumentType, createUser, resetDatabase, type TestUser } from "./helpers"
 
+/** UUID valide qui ne correspond à aucune ligne. */
+const MISSING_ID = "00000000-0000-4000-8000-000000000000"
+
 const session = vi.hoisted(() => ({ current: null as null | TestUser }))
 vi.mock("@/lib/session", () => ({
   getSessionUser: async () => session.current,
@@ -25,9 +28,9 @@ describe("adminSetDocumentTypeActive", () => {
   it("est réservée aux admins", async () => {
     const type = await createDocumentType(0)
     session.current = await createUser("agent")
-    expect((await adminSetDocumentTypeActive(type.id, false)).ok).toBe(false)
+    expect((await adminSetDocumentTypeActive(type.publicId, false)).ok).toBe(false)
     session.current = await createUser("client")
-    expect((await adminSetDocumentTypeActive(type.id, false)).ok).toBe(false)
+    expect((await adminSetDocumentTypeActive(type.publicId, false)).ok).toBe(false)
     const [row] = await db.select().from(documentType).where(eq(documentType.id, type.id))
     expect(row.active).toBe(true)
   })
@@ -35,11 +38,11 @@ describe("adminSetDocumentTypeActive", () => {
   it("désactive puis réactive, et journalise chaque changement", async () => {
     const type = await createDocumentType(0)
     session.current = await createUser("admin")
-    expect(await adminSetDocumentTypeActive(type.id, false)).toEqual({ ok: true, data: undefined })
+    expect(await adminSetDocumentTypeActive(type.publicId, false)).toEqual({ ok: true, data: undefined })
     expect((await db.select().from(documentType).where(eq(documentType.id, type.id)))[0].active).toBe(false)
     // Déjà inactive : rien à écrire, rien à journaliser.
-    expect((await adminSetDocumentTypeActive(type.id, false)).ok).toBe(true)
-    expect((await adminSetDocumentTypeActive(type.id, true)).ok).toBe(true)
+    expect((await adminSetDocumentTypeActive(type.publicId, false)).ok).toBe(true)
+    expect((await adminSetDocumentTypeActive(type.publicId, true)).ok).toBe(true)
     expect((await db.select().from(documentType).where(eq(documentType.id, type.id)))[0].active).toBe(true)
     const logs = await db.select().from(auditLog).where(eq(auditLog.entityType, "document_type"))
     expect(logs).toHaveLength(2)
@@ -47,9 +50,9 @@ describe("adminSetDocumentTypeActive", () => {
 
   it("refuse une démarche inexistante et des entrées forgées", async () => {
     session.current = await createUser("admin")
-    expect(await adminSetDocumentTypeActive(9999, false)).toEqual({ ok: false, error: "Démarche introuvable" })
+    expect(await adminSetDocumentTypeActive(MISSING_ID, false)).toEqual({ ok: false, error: "Démarche introuvable" })
     // @ts-expect-error valeur non booléenne, comme un appel forgé
-    expect((await adminSetDocumentTypeActive(1, "false")).ok).toBe(false)
-    expect((await adminSetDocumentTypeActive(-1, true)).ok).toBe(false)
+    expect((await adminSetDocumentTypeActive(MISSING_ID, "false")).ok).toBe(false)
+    expect((await adminSetDocumentTypeActive("pas-un-uuid", true)).ok).toBe(false)
   })
 })

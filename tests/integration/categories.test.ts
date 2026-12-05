@@ -86,7 +86,7 @@ describe("enregistrement avec catégorie", () => {
     expect(row).toMatchObject({ categoryId: cat.id, category: "Justice" })
 
     // La catégorie reste facultative pour une démarche.
-    expect((await adminUpdateDocumentType(row.id, { ...demarche, categoryId: null })).ok).toBe(true)
+    expect((await adminUpdateDocumentType(row.publicId, { ...demarche, categoryId: null })).ok).toBe(true)
     const [updated] = await db.select().from(documentType)
     expect(updated).toMatchObject({ categoryId: null, category: null })
   })

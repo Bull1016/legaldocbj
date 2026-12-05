@@ -31,7 +31,7 @@ export function ArticleEditor({
 }: {
   categories: CategoryOption[]
   article?: {
-    id: number
+    id: string
     title: string
     slug: string
     categoryId: number | null

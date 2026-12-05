@@ -20,7 +20,7 @@ import { COMPANY_STATUSES, COMPANY_STATUS_LABELS, LEGAL_FORMS, OBLIGATION_CATEGO
 import { cn } from "@/lib/utils"
 
 type Company = {
-  id: number
+  id: string
   name: string
   legalForm: string
   status: string
@@ -32,8 +32,8 @@ type Company = {
 }
 
 type Obligation = {
-  id: number
-  companyId: number
+  id: string
+  companyId: string
   title: string
   description: string | null
   category: string
@@ -185,7 +185,7 @@ function CompanyForm({ initial, onDone }: { initial?: Company; onDone: () => voi
   )
 }
 
-function ObligationForm({ companyId, onDone }: { companyId: number; onDone: () => void }) {
+function ObligationForm({ companyId, onDone }: { companyId: string; onDone: () => void }) {
   const { busy, run } = useRun()
   const [title, setTitle] = useState("")
   const [category, setCategory] = useState<string>("Fiscale")

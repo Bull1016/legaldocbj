@@ -10,12 +10,13 @@ import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
 import { resolveCategory } from "@/lib/category-store"
 import { requireAdmin } from "@/lib/authz"
+import { publicIdSchema } from "@/lib/public-id"
 
 // Back-office des contenus : modèles d'actes et articles (admin uniquement).
 
 const templateSchema = z
   .object({
-    id: z.number().int().positive().optional(),
+    id: publicIdSchema.optional(),
     title: z.string().trim().min(1, "Le titre est obligatoire").max(200),
     categoryId: z.number({ error: "La catégorie est obligatoire" }).int().positive("La catégorie est obligatoire"),
     description: z.string().trim().max(1000).optional(),
@@ -47,7 +48,7 @@ const templateSchema = z
 
 export type TemplateInput = z.input<typeof templateSchema>
 
-export async function saveLegalTemplateAction(raw: TemplateInput): Promise<ActionResult<{ id: number }>> {
+export async function saveLegalTemplateAction(raw: TemplateInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const me = await requireAdmin()
     const input = templateSchema.parse(raw)
@@ -64,18 +65,21 @@ export async function saveLegalTemplateAction(raw: TemplateInput): Promise<Actio
     const id = await db.transaction(async (tx) => {
       const category = await resolveCategory("legal_template", input.categoryId, tx)
       const values = { ...baseValues, category: category.name, categoryId: category.id }
-      let savedId: number
+      let saved: { id: number; publicId: string }
       if (input.id) {
         const [updated] = await tx
           .update(legalTemplate)
           .set({ ...values, updatedAt: new Date() })
-          .where(eq(legalTemplate.id, input.id))
-          .returning({ id: legalTemplate.id })
+          .where(eq(legalTemplate.publicId, input.id))
+          .returning({ id: legalTemplate.id, publicId: legalTemplate.publicId })
         if (!updated) throw new ActionError("Modèle introuvable")
-        savedId = updated.id
+        saved = updated
       } else {
-        const [created] = await tx.insert(legalTemplate).values(values).returning({ id: legalTemplate.id })
-        savedId = created.id
+        const [created] = await tx
+          .insert(legalTemplate)
+          .values(values)
+          .returning({ id: legalTemplate.id, publicId: legalTemplate.publicId })
+        saved = created
       }
       await createAuditLog(
         {
@@ -84,12 +88,12 @@ export async function saveLegalTemplateAction(raw: TemplateInput): Promise<Actio
           actorRole: me.role,
           action: "LEGAL_TEMPLATE_SAVED",
           entityType: "legal_template",
-          entityId: savedId,
+          entityId: saved.id,
           details: { created: !input.id, published: input.published, isFree: input.isFree },
         },
         tx
       )
-      return savedId
+      return saved.publicId
     })
 
     revalidatePath("/modeles-juridiques")
@@ -98,21 +102,22 @@ export async function saveLegalTemplateAction(raw: TemplateInput): Promise<Actio
   })
 }
 
-const templateIdSchema = z.number({ error: "Identifiant invalide" }).int().positive("Identifiant invalide")
+const templateIdSchema = publicIdSchema
 const TEMPLATE_PRICE_MAX = 10_000_000
 
 async function updateTemplateFlags(
-  id: number,
+  publicId: string,
   changes: { published?: boolean; isFree?: boolean; price?: number },
   me: Awaited<ReturnType<typeof requireAdmin>>
 ) {
   await db.transaction(async (tx) => {
-    const [current] = await tx
-      .select({ published: legalTemplate.published, isFree: legalTemplate.isFree, price: legalTemplate.price })
+    const [row] = await tx
+      .select({ id: legalTemplate.id, published: legalTemplate.published, isFree: legalTemplate.isFree, price: legalTemplate.price })
       .from(legalTemplate)
-      .where(eq(legalTemplate.id, id))
+      .where(eq(legalTemplate.publicId, publicId))
       .limit(1)
-    if (!current) throw new ActionError("Modèle introuvable")
+    if (!row) throw new ActionError("Modèle introuvable")
+    const { id, ...current } = row
 
     await tx.update(legalTemplate).set({ ...changes, updatedAt: new Date() }).where(eq(legalTemplate.id, id))
     await createAuditLog(
@@ -133,7 +138,7 @@ async function updateTemplateFlags(
 }
 
 /** Publie ou dépublie un modèle (interrupteur « État » de la liste). */
-export async function setTemplatePublishedAction(id: number, published: boolean): Promise<ActionResult> {
+export async function setTemplatePublishedAction(id: string, published: boolean): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireAdmin()
     const input = z.object({ id: templateIdSchema, published: z.boolean({ error: "État invalide" }) }).parse({ id, published })
@@ -170,7 +175,7 @@ export async function setTemplateAccessAction(raw: z.input<typeof templateAccess
 }
 
 const articleSchema = z.object({
-  id: z.number().int().positive().optional(),
+  id: publicIdSchema.optional(),
   title: z.string().trim().min(1, "Le titre est obligatoire").max(200),
   slug: z
     .string()
@@ -185,7 +190,7 @@ const articleSchema = z.object({
 
 export type ArticleInput = z.input<typeof articleSchema>
 
-export async function saveResourceArticleAction(raw: ArticleInput): Promise<ActionResult<{ id: number }>> {
+export async function saveResourceArticleAction(raw: ArticleInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const me = await requireAdmin()
     const input = articleSchema.parse(raw)
@@ -196,7 +201,7 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
         .from(resourceArticle)
         .where(
           input.id
-            ? and(eq(resourceArticle.slug, input.slug), ne(resourceArticle.id, input.id))
+            ? and(eq(resourceArticle.slug, input.slug), ne(resourceArticle.publicId, input.id))
             : eq(resourceArticle.slug, input.slug)
         )
         .limit(1)
@@ -218,19 +223,22 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
         content: input.content,
         published: input.published,
       }
-      let saved: { id: number; previousSlug?: string }
+      let saved: { id: number; publicId: string; previousSlug?: string }
       if (input.id) {
         const [previous] = await tx
-          .select({ slug: resourceArticle.slug })
+          .select({ id: resourceArticle.id, slug: resourceArticle.slug })
           .from(resourceArticle)
-          .where(and(eq(resourceArticle.id, input.id), isNull(resourceArticle.archivedAt)))
+          .where(and(eq(resourceArticle.publicId, input.id), isNull(resourceArticle.archivedAt)))
           .limit(1)
         if (!previous) throw new ActionError("Article introuvable")
-        await tx.update(resourceArticle).set({ ...values, updatedAt: new Date() }).where(eq(resourceArticle.id, input.id))
-        saved = { id: input.id, previousSlug: previous.slug }
+        await tx.update(resourceArticle).set({ ...values, updatedAt: new Date() }).where(eq(resourceArticle.id, previous.id))
+        saved = { id: previous.id, publicId: input.id, previousSlug: previous.slug }
       } else {
-        const [created] = await tx.insert(resourceArticle).values(values).returning({ id: resourceArticle.id })
-        saved = { id: created.id }
+        const [created] = await tx
+          .insert(resourceArticle)
+          .values(values)
+          .returning({ id: resourceArticle.id, publicId: resourceArticle.publicId })
+        saved = created
       }
       await createAuditLog(
         {
@@ -251,18 +259,18 @@ export async function saveResourceArticleAction(raw: ArticleInput): Promise<Acti
     revalidatePath(`/ressources/${input.slug}`)
     if (result.previousSlug) revalidatePath(`/ressources/${result.previousSlug}`)
     revalidatePath("/admin/articles")
-    return { id: result.id }
+    return { id: result.publicId }
   })
 }
 
-const articleIdSchema = z.number({ error: "Identifiant invalide" }).int().positive("Identifiant invalide")
+const articleIdSchema = publicIdSchema
 
 /** Article non archivé, verrouillé jusqu'à la fin de la transaction. */
-async function lockActiveArticle(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id: number) {
+async function lockActiveArticle(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], publicId: string) {
   const [row] = await tx
-    .select({ slug: resourceArticle.slug, published: resourceArticle.published })
+    .select({ id: resourceArticle.id, slug: resourceArticle.slug, published: resourceArticle.published })
     .from(resourceArticle)
-    .where(and(eq(resourceArticle.id, id), isNull(resourceArticle.archivedAt)))
+    .where(and(eq(resourceArticle.publicId, publicId), isNull(resourceArticle.archivedAt)))
     .limit(1)
     .for("update")
   if (!row) throw new ActionError("Article introuvable")
@@ -276,7 +284,7 @@ function revalidateArticle(slug: string) {
 }
 
 /** Publie ou dépublie un article (interrupteur « État » de la liste). */
-export async function setArticlePublishedAction(id: number, published: boolean): Promise<ActionResult> {
+export async function setArticlePublishedAction(id: string, published: boolean): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireAdmin()
     const input = z.object({ id: articleIdSchema, published: z.boolean({ error: "État invalide" }) }).parse({ id, published })
@@ -285,7 +293,7 @@ export async function setArticlePublishedAction(id: number, published: boolean):
       await tx
         .update(resourceArticle)
         .set({ published: input.published, updatedAt: new Date() })
-        .where(eq(resourceArticle.id, input.id))
+        .where(eq(resourceArticle.id, current.id))
       await createAuditLog(
         {
           actorId: me.id,
@@ -293,7 +301,7 @@ export async function setArticlePublishedAction(id: number, published: boolean):
           actorRole: me.role,
           action: "RESOURCE_ARTICLE_SAVED",
           entityType: "resource_article",
-          entityId: input.id,
+          entityId: current.id,
           details: { slug: current.slug, before: { published: current.published }, after: { published: input.published } },
         },
         tx
@@ -306,12 +314,13 @@ export async function setArticlePublishedAction(id: number, published: boolean):
 }
 
 /** « Supprime » un article : archivage (retiré des listes et de /ressources, conservé en base). */
-export async function archiveResourceArticleAction(id: number): Promise<ActionResult> {
+export async function archiveResourceArticleAction(id: string): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireAdmin()
-    const articleId = articleIdSchema.parse(id)
+    const publicId = articleIdSchema.parse(id)
     const slug = await db.transaction(async (tx) => {
-      const current = await lockActiveArticle(tx, articleId)
+      const current = await lockActiveArticle(tx, publicId)
+      const articleId = current.id
       const now = new Date()
       await tx.update(resourceArticle).set({ archivedAt: now, updatedAt: now }).where(eq(resourceArticle.id, articleId))
       await createAuditLog(

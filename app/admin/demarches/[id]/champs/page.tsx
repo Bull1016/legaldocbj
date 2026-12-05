@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import { getAdminPageUser } from "@/lib/authz"
 import { db } from "@/lib/db"
 import { documentType } from "@/lib/db/schema"
@@ -16,24 +17,23 @@ export default async function DemarcheFieldsPage({
   await getAdminPageUser()
 
   const { id } = await params
-  const typeId = Number(id)
-  if (Number.isNaN(typeId)) notFound()
+  const publicId = parsePublicId(id) ?? notFound()
 
   // Load the document type
   const [docType] = await db
     .select()
     .from(documentType)
-    .where(eq(documentType.id, typeId))
+    .where(eq(documentType.publicId, publicId))
     .limit(1)
 
   if (!docType) notFound()
 
   // Load fields
-  const fields = await adminGetDocumentFields(typeId)
+  const fields = await adminGetDocumentFields(docType.id)
 
   return (
     <DemarcheFieldsEditor
-      documentTypeId={typeId}
+      documentTypeId={docType.publicId}
       documentTypeName={docType.name}
       initialFields={fields}
     />

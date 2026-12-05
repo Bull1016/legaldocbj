@@ -10,6 +10,7 @@ import {
   check,
   jsonb,
   bigint,
+  uuid,
 } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
@@ -131,6 +132,8 @@ export const documentType = pgTable(
   "document_type",
   {
   id: serial("id").primaryKey(),
+  // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+  publicId: uuid("publicId").notNull().defaultRandom().unique(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   description: text("description"),
@@ -184,6 +187,8 @@ export const request = pgTable(
   "request",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     reference: text("reference").notNull().unique(),
     userId: text("userId")
       .notNull()
@@ -219,6 +224,8 @@ export const requestValue = pgTable(
   "request_value",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     requestId: integer("requestId")
       .notNull()
       .references(() => request.id, { onDelete: "cascade" }),
@@ -254,6 +261,8 @@ export const company = pgTable(
   "company",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     userId: text("userId")
       .notNull()
       .references(() => user.id),
@@ -335,6 +344,8 @@ export const legalTemplate = pgTable(
   "legal_template",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     title: text("title").notNull(),
     category: text("category").notNull(), // "Statuts", "Contrats", "Procès-verbaux", "Conformité"
     categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
@@ -355,6 +366,8 @@ export const legalAdvice = pgTable(
   "legal_advice",
   {
   id: serial("id").primaryKey(),
+  // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+  publicId: uuid("publicId").notNull().defaultRandom().unique(),
   userId: text("userId")
     .notNull()
     .references(() => user.id),
@@ -381,6 +394,8 @@ export const obligation = pgTable(
   "obligation",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     companyId: integer("companyId")
       .notNull()
       .references(() => company.id, { onDelete: "cascade" }),
@@ -406,6 +421,8 @@ export const subscription = pgTable(
   "subscription",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     companyId: integer("companyId")
       .notNull()
       .references(() => company.id, { onDelete: "cascade" }),
@@ -435,6 +452,8 @@ export const subscription = pgTable(
 // Resources & Blog articles
 export const resourceArticle = pgTable("resource_article", {
   id: serial("id").primaryKey(),
+  // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+  publicId: uuid("publicId").notNull().defaultRandom().unique(),
   title: text("title").notNull(),
   slug: text("slug").notNull().unique(),
   category: text("category").notNull(), // "Guides", "Droit des Sociétés", "Fiscalité", "OHADA"

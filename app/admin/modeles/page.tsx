@@ -36,11 +36,11 @@ export default async function AdminTemplatesPage() {
           <TableBody>
             {templates.map((t) => {
               // Seuls ces champs vont au composant client (pas le texte du modèle).
-              const row = { id: t.id, title: t.title, published: t.published, isFree: t.isFree, price: t.price }
+              const row = { id: t.publicId, title: t.title, published: t.published, isFree: t.isFree, price: t.price }
               return (
               <TableRow key={t.id}>
                 <TableCell className="pl-6">
-                  <Link href={`/admin/modeles/${t.id}`} className="font-medium hover:underline">
+                  <Link href={`/admin/modeles/${t.publicId}`} className="font-medium hover:underline">
                     {t.title}
                   </Link>
                 </TableCell>

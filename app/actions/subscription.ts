@@ -3,6 +3,7 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
+import { publicIdSchema } from "@/lib/public-id"
 import { db } from "@/lib/db"
 import { company, subscription } from "@/lib/db/schema"
 import { ActionError, runAction } from "@/lib/actions"
@@ -114,10 +115,10 @@ export async function createSubscriptionPaymentAction(planId: string) {
  * Résiliation : l'abonnement reste actif jusqu'à son échéance, n'est plus
  * rappelé et passe en `canceled` à l'échéance (tâche quotidienne).
  */
-export async function cancelSubscriptionAction(subscriptionId: number): Promise<ActionResult> {
+export async function cancelSubscriptionAction(subscriptionId: string): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireUser()
-    const id = z.number().int().positive().parse(subscriptionId)
+    const publicId = publicIdSchema.parse(subscriptionId)
 
     await db.transaction(async (tx) => {
       const [updated] = await tx
@@ -125,7 +126,7 @@ export async function cancelSubscriptionAction(subscriptionId: number): Promise<
         .set({ canceledAt: new Date() })
         .where(
           and(
-            eq(subscription.id, id),
+            eq(subscription.publicId, publicId),
             eq(subscription.userId, me.id),
             inArray(subscription.status, ["active"]),
             isNull(subscription.canceledAt)
@@ -154,14 +155,14 @@ export async function cancelSubscriptionAction(subscriptionId: number): Promise<
 }
 
 /** Annule une résiliation programmée tant que l'échéance n'est pas passée. */
-export async function resumeSubscriptionAction(subscriptionId: number): Promise<ActionResult> {
+export async function resumeSubscriptionAction(subscriptionId: string): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireUser()
-    const id = z.number().int().positive().parse(subscriptionId)
+    const publicId = publicIdSchema.parse(subscriptionId)
     const [updated] = await db
       .update(subscription)
       .set({ canceledAt: null })
-      .where(and(eq(subscription.id, id), eq(subscription.userId, me.id), eq(subscription.status, "active")))
+      .where(and(eq(subscription.publicId, publicId), eq(subscription.userId, me.id), eq(subscription.status, "active")))
       .returning({ id: subscription.id })
     if (!updated) throw new ActionError("Abonnement introuvable")
     revalidatePath("/dashboard/abonnement")

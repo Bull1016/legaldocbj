@@ -11,6 +11,7 @@ import { createAuditLog } from "@/lib/audit"
 import { resolveCategory } from "@/lib/category-store"
 import { notifyRequestStatusChanged } from "@/lib/notifications"
 import { requireAdmin, requireStaff } from "@/lib/authz"
+import { publicIdSchema } from "@/lib/public-id"
 import { ROLES, isStaff } from "@/lib/roles"
 import { FIELD_TYPE_VALUES, REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
 
@@ -24,13 +25,13 @@ const idSchema = z.number({ error: "Identifiant invalide" }).int().positive("Ide
 // ---------------------------------------------------------------------------
 
 const updateStatusSchema = z.object({
-  id: idSchema,
+  id: publicIdSchema,
   status: z.enum(REQUEST_STATUSES as [RequestStatus, ...RequestStatus[]], { error: "Statut inconnu" }),
   message: z.string().trim().max(2000, "Message trop long (2000 caractères maximum)").optional(),
 })
 
 export async function adminUpdateRequestStatus(
-  id: number,
+  id: string,
   status: string,
   message: string
 ): Promise<ActionResult> {
@@ -39,7 +40,7 @@ export async function adminUpdateRequestStatus(
     const input = updateStatusSchema.parse({ id, status, message })
 
     const notification = await db.transaction(async (tx) => {
-      const [req] = await tx.select().from(request).where(eq(request.id, input.id)).limit(1)
+      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1)
       if (!req) throw new ActionError("Demande introuvable")
       if (!canStaffTransition(req.status, input.status)) {
         throw new ActionError(
@@ -51,12 +52,12 @@ export async function adminUpdateRequestStatus(
       const updated = await tx
         .update(request)
         .set({ status: input.status, updatedAt: new Date() })
-        .where(and(eq(request.id, input.id), eq(request.status, req.status)))
+        .where(and(eq(request.id, req.id), eq(request.status, req.status)))
         .returning({ id: request.id })
       if (updated.length === 0) throw new ActionError("La demande a été modifiée entre-temps, rechargez la page")
 
       await tx.insert(requestEvent).values({
-        requestId: input.id,
+        requestId: req.id,
         actorId: me.id,
         actorName: me.name,
         type: input.status,
@@ -70,7 +71,7 @@ export async function adminUpdateRequestStatus(
           actorRole: me.role,
           action: "REQUEST_STATUS_CHANGED",
           entityType: "request",
-          entityId: input.id,
+          entityId: req.id,
           details: { reference: req.reference, from: req.status, to: input.status },
         },
         tx
@@ -90,7 +91,7 @@ export async function adminUpdateRequestStatus(
       await notifyRequestStatusChanged({
         to: notification.email,
         name: notification.name,
-        requestId: input.id,
+        requestPublicId: input.id,
         reference: notification.reference,
         documentTypeName: notification.documentTypeName,
         status: input.status,
@@ -107,17 +108,17 @@ export async function adminUpdateRequestStatus(
 }
 
 const assignSchema = z.object({
-  id: idSchema,
+  id: publicIdSchema,
   assignedToId: z.string().min(1).max(100).nullable(),
 })
 
-export async function adminAssignRequest(id: number, assignedToId: string | null): Promise<ActionResult> {
+export async function adminAssignRequest(id: string, assignedToId: string | null): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireStaff()
     const input = assignSchema.parse({ id, assignedToId })
 
     await db.transaction(async (tx) => {
-      const [req] = await tx.select().from(request).where(eq(request.id, input.id)).limit(1)
+      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1)
       if (!req) throw new ActionError("Demande introuvable")
       if (req.assignedTo === input.assignedToId) return
 
@@ -135,10 +136,10 @@ export async function adminAssignRequest(id: number, assignedToId: string | null
       await tx
         .update(request)
         .set({ assignedTo: input.assignedToId, updatedAt: new Date() })
-        .where(eq(request.id, input.id))
+        .where(eq(request.id, req.id))
 
       await tx.insert(requestEvent).values({
-        requestId: input.id,
+        requestId: req.id,
         actorId: me.id,
         actorName: me.name,
         type: "assigned",
@@ -152,7 +153,7 @@ export async function adminAssignRequest(id: number, assignedToId: string | null
           actorRole: me.role,
           action: "REQUEST_ASSIGNED",
           entityType: "request",
-          entityId: input.id,
+          entityId: req.id,
           details: { reference: req.reference, from: req.assignedTo, to: input.assignedToId },
         },
         tx
@@ -244,7 +245,7 @@ const documentTypeSchema = z.object({
 
 type DocumentTypeInput = z.input<typeof documentTypeSchema>
 
-export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Promise<ActionResult<{ id: number }>> {
+export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const me = await requireAdmin()
     const input = documentTypeSchema.parse(rawInput)
@@ -270,7 +271,7 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
           active: input.active,
           createdBy: me.id,
         })
-        .returning({ id: documentType.id })
+        .returning({ id: documentType.id, publicId: documentType.publicId })
 
       await createAuditLog(
         {
@@ -290,19 +291,20 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
     revalidatePath("/admin/demarches")
     revalidatePath("/dashboard/nouvelle-demande")
     revalidatePath("/")
-    return inserted
+    return { id: inserted.publicId }
   })
 }
 
-export async function adminUpdateDocumentType(id: number, rawInput: DocumentTypeInput): Promise<ActionResult> {
+export async function adminUpdateDocumentType(id: string, rawInput: DocumentTypeInput): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireAdmin()
-    const typeId = idSchema.parse(id)
+    const publicId = publicIdSchema.parse(id)
     const input = documentTypeSchema.parse(rawInput)
 
     const previousSlug = await db.transaction(async (tx) => {
-      const [current] = await tx.select().from(documentType).where(eq(documentType.id, typeId)).limit(1)
+      const [current] = await tx.select().from(documentType).where(eq(documentType.publicId, publicId)).limit(1)
       if (!current) throw new ActionError("Démarche introuvable")
+      const typeId = current.id
 
       const [other] = await tx
         .select({ id: documentType.id })
@@ -353,19 +355,19 @@ export async function adminUpdateDocumentType(id: number, rawInput: DocumentType
   })
 }
 
-const setDocumentTypeActiveSchema = z.object({ id: idSchema, active: z.boolean({ error: "Statut invalide" }) })
+const setDocumentTypeActiveSchema = z.object({ id: publicIdSchema, active: z.boolean({ error: "Statut invalide" }) })
 
 /** Active ou désactive une démarche (interrupteur de la liste, après confirmation). */
-export async function adminSetDocumentTypeActive(id: number, active: boolean): Promise<ActionResult> {
+export async function adminSetDocumentTypeActive(id: string, active: boolean): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireAdmin()
     const input = setDocumentTypeActiveSchema.parse({ id, active })
 
     const slug = await db.transaction(async (tx) => {
       const [current] = await tx
-        .select({ slug: documentType.slug, active: documentType.active })
+        .select({ id: documentType.id, slug: documentType.slug, active: documentType.active })
         .from(documentType)
-        .where(eq(documentType.id, input.id))
+        .where(eq(documentType.publicId, input.id))
         .limit(1)
       if (!current) throw new ActionError("Démarche introuvable")
       if (current.active === input.active) return current.slug
@@ -373,7 +375,7 @@ export async function adminSetDocumentTypeActive(id: number, active: boolean): P
       await tx
         .update(documentType)
         .set({ active: input.active, updatedAt: new Date() })
-        .where(eq(documentType.id, input.id))
+        .where(eq(documentType.id, current.id))
 
       await createAuditLog(
         {
@@ -382,7 +384,7 @@ export async function adminSetDocumentTypeActive(id: number, active: boolean): P
           actorRole: me.role,
           action: "DOCUMENT_TYPE_UPDATED",
           entityType: "document_type",
-          entityId: input.id,
+          entityId: current.id,
           details: { before: { active: current.active }, after: { active: input.active } },
         },
         tx
@@ -424,7 +426,7 @@ const fieldSchema = z
 
 const saveFieldsSchema = z
   .object({
-    documentTypeId: idSchema,
+    documentTypeId: publicIdSchema,
     fields: z.array(fieldSchema).max(100, "100 champs maximum"),
   })
   .superRefine(({ fields }, ctx) => {
@@ -448,7 +450,7 @@ export type SaveFieldInput = z.input<typeof fieldSchema>
  * les champs retirés sont supprimés s'ils n'ont jamais servi, archivés sinon.
  */
 export async function adminSaveDocumentFields(
-  documentTypeId: number,
+  documentTypeId: string,
   fields: SaveFieldInput[]
 ): Promise<ActionResult> {
   return runAction(async () => {
@@ -459,14 +461,15 @@ export async function adminSaveDocumentFields(
       const [docType] = await tx
         .select({ id: documentType.id })
         .from(documentType)
-        .where(eq(documentType.id, input.documentTypeId))
+        .where(eq(documentType.publicId, input.documentTypeId))
         .limit(1)
       if (!docType) throw new ActionError("Démarche introuvable")
+      const typeId = docType.id
 
       const existing = await tx
         .select({ id: documentField.id, fieldKey: documentField.fieldKey })
         .from(documentField)
-        .where(and(eq(documentField.documentTypeId, input.documentTypeId), eq(documentField.archived, false)))
+        .where(and(eq(documentField.documentTypeId, typeId), eq(documentField.archived, false)))
       const existingIds = new Set(existing.map((f) => f.id))
 
       for (const f of input.fields) {
@@ -513,14 +516,14 @@ export async function adminSaveDocumentFields(
         await tx
           .update(documentField)
           .set({ ...toRow(f), updatedAt: new Date() })
-          .where(and(eq(documentField.id, f.id!), eq(documentField.documentTypeId, input.documentTypeId)))
+          .where(and(eq(documentField.id, f.id!), eq(documentField.documentTypeId, typeId)))
       }
 
       const inserts = input.fields.filter((f) => f.id === undefined)
       if (inserts.length > 0) {
         await tx
           .insert(documentField)
-          .values(inserts.map((f) => ({ ...toRow(f), documentTypeId: input.documentTypeId })))
+          .values(inserts.map((f) => ({ ...toRow(f), documentTypeId: typeId })))
       }
 
       await createAuditLog(
@@ -530,7 +533,7 @@ export async function adminSaveDocumentFields(
           actorRole: me.role,
           action: "DOCUMENT_FIELDS_UPDATED",
           entityType: "document_type",
-          entityId: input.documentTypeId,
+          entityId: typeId,
           details: { updated: updates.length, created: inserts.length, archived, deleted },
         },
         tx

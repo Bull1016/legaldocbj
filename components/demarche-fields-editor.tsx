@@ -50,7 +50,7 @@ export function DemarcheFieldsEditor({
   documentTypeName,
   initialFields,
 }: {
-  documentTypeId: number
+  documentTypeId: string
   documentTypeName: string
   initialFields: InitialField[]
 }) {

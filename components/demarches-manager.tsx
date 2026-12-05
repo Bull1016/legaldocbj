@@ -28,7 +28,8 @@ import { formatPrice } from "@/lib/status"
 import Link from "next/link"
 
 type DocTypeItem = {
-  id: number
+  /** UUID public. */
+  id: string
   name: string
   slug: string
   description: string | null
@@ -52,7 +53,7 @@ export function DemarchesManager({
 
   // Form States
   const [formOpen, setFormOpen] = useState(false)
-  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   const [name, setName] = useState("")

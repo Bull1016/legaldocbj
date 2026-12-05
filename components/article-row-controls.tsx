@@ -11,7 +11,7 @@ import { RowActionsMenu } from "@/components/row-actions-menu"
 import { StatusSwitch } from "@/components/status-switch"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
-type ArticleRow = { id: number; title: string; published: boolean }
+type ArticleRow = { id: string; title: string; published: boolean }
 
 /** Colonne « État » : publié / brouillon. */
 export function ArticlePublishedSwitch({ article }: { article: ArticleRow }) {

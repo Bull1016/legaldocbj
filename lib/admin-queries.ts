@@ -41,7 +41,8 @@ export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limi
 
   return db
     .select({
-      id: request.id,
+      // `id` des listes = UUID public (liens) ; l'id interne ne sort pas du serveur.
+      id: request.publicId,
       reference: request.reference,
       status: request.status,
       createdAt: request.createdAt,
@@ -65,11 +66,12 @@ export async function adminCountRequests() {
   return row?.value ?? 0
 }
 
-export async function adminGetRequestDetail(id: number) {
+export async function adminGetRequestDetail(publicId: string) {
   await requireStaff()
 
-  const [req] = await db.select().from(request).where(eq(request.id, id)).limit(1)
+  const [req] = await db.select().from(request).where(eq(request.publicId, publicId)).limit(1)
   if (!req) return null
+  const id = req.id
 
   const [[docType], [client], values, events, assignees] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
@@ -139,7 +141,8 @@ export async function adminGetDocumentTypes() {
 
   return db
     .select({
-      id: documentType.id,
+      // `id` des listes = UUID public (liens) ; l'id interne ne sort pas du serveur.
+      id: documentType.publicId,
       name: documentType.name,
       slug: documentType.slug,
       description: documentType.description,
@@ -215,7 +218,8 @@ export async function staffGetLegalAdvice({
   const [rows, [total]] = await Promise.all([
     db
       .select({
-        id: legalAdvice.id,
+      // `id` des listes = UUID public (liens) ; l'id interne ne sort pas du serveur.
+        id: legalAdvice.publicId,
         subject: legalAdvice.subject,
         category: legalAdvice.category,
         status: legalAdvice.status,
@@ -235,9 +239,9 @@ export async function staffGetLegalAdvice({
   return { rows, total: total?.value ?? 0 }
 }
 
-export async function staffGetLegalAdviceDetail(id: number) {
+export async function staffGetLegalAdviceDetail(publicId: string) {
   await requireStaff()
-  const [row] = await db.select().from(legalAdvice).where(eq(legalAdvice.id, id)).limit(1)
+  const [row] = await db.select().from(legalAdvice).where(eq(legalAdvice.publicId, publicId)).limit(1)
   if (!row) return null
   const [[client], assignees, [answeredBy]] = await Promise.all([
     db.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, row.userId)).limit(1),
@@ -263,9 +267,9 @@ export async function adminGetTemplates() {
   return db.select().from(legalTemplate).orderBy(asc(legalTemplate.category), asc(legalTemplate.title))
 }
 
-export async function adminGetTemplate(id: number) {
+export async function adminGetTemplate(publicId: string) {
   await requireAdmin()
-  const [row] = await db.select().from(legalTemplate).where(eq(legalTemplate.id, id)).limit(1)
+  const [row] = await db.select().from(legalTemplate).where(eq(legalTemplate.publicId, publicId)).limit(1)
   return row ?? null
 }
 
@@ -273,7 +277,8 @@ export async function adminGetArticles() {
   await requireAdmin()
   return db
     .select({
-      id: resourceArticle.id,
+      // `id` des listes = UUID public (liens) ; l'id interne ne sort pas du serveur.
+      id: resourceArticle.publicId,
       title: resourceArticle.title,
       slug: resourceArticle.slug,
       category: resourceArticle.category,
@@ -285,12 +290,12 @@ export async function adminGetArticles() {
     .orderBy(desc(resourceArticle.updatedAt))
 }
 
-export async function adminGetArticle(id: number) {
+export async function adminGetArticle(publicId: string) {
   await requireAdmin()
   const [row] = await db
     .select()
     .from(resourceArticle)
-    .where(and(eq(resourceArticle.id, id), isNull(resourceArticle.archivedAt)))
+    .where(and(eq(resourceArticle.publicId, publicId), isNull(resourceArticle.archivedAt)))
     .limit(1)
   return row ?? null
 }
