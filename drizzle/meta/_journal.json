@@ -29,6 +29,27 @@
       "when": 1796213367217,
       "tag": "0003_phase2-product",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796499479339,
+      "tag": "0004_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796506387657,
+      "tag": "0005_article_archive",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796507394905,
+      "tag": "0006_public_ids",
+      "breakpoints": true
     }
   ]
 }

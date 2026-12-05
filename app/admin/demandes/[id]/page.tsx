@@ -1,6 +1,7 @@
 import { getStaffPageUser } from "@/lib/authz"
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import { ArrowLeft, FileText, Download, User, Mail, Calendar, HelpCircle } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -17,10 +18,9 @@ export default async function AdminRequestDetailPage({
 }) {
   await getStaffPageUser()
   const { id } = await params
-  const requestId = Number(id)
-  if (Number.isNaN(requestId)) notFound()
+  const publicId = parsePublicId(id) ?? notFound()
 
-  const detail = await adminGetRequestDetail(requestId)
+  const detail = await adminGetRequestDetail(publicId)
   if (!detail) notFound()
 
   const { request: req, documentType, client, values, events, assignees } = detail
@@ -119,7 +119,7 @@ export default async function AdminRequestDetailPage({
                     <dd className="text-sm text-foreground mt-1">
                       {v.fileUrl ? (
                         <a
-                          href={`/api/documents/${v.id}`}
+                          href={`/api/documents/${v.publicId}`}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-2 text-primary hover:underline bg-primary/5 px-3 py-1.5 rounded border border-primary/10 w-fit"
@@ -145,7 +145,7 @@ export default async function AdminRequestDetailPage({
         <div className="space-y-6">
           {/* Contrôles interactifs */}
           <RequestAdminControls
-            requestId={req.id}
+            requestId={req.publicId}
             currentStatus={req.status}
             currentAssigneeId={req.assignedTo}
             assignees={assignees}

@@ -1,10 +1,29 @@
+import { and, eq, sql } from "drizzle-orm"
 import { db } from "@/lib/db"
 import {
+  contentCategory,
   documentType,
   documentField,
   resourceArticle,
   legalTemplate,
 } from "@/lib/db/schema"
+import type { CategoryDomain } from "@/lib/categories"
+
+/** Identifiant de la catégorie (créée si besoin). Pas de lib/category-store ici : il est server-only. */
+async function categoryId(domain: CategoryDomain, name: string) {
+  await db.insert(contentCategory).values({ domain, name }).onConflictDoNothing()
+  const [row] = await db
+    .select({ id: contentCategory.id })
+    .from(contentCategory)
+    .where(and(eq(contentCategory.domain, domain), sql`lower(${contentCategory.name}) = lower(${name})`))
+    .limit(1)
+  return row.id
+}
+
+/** Ajoute `categoryId` à des lignes qui portent déjà leur catégorie en texte. */
+async function withCategoryIds<T extends { category: string }>(domain: CategoryDomain, rows: T[]) {
+  return Promise.all(rows.map(async (row) => ({ ...row, categoryId: await categoryId(domain, row.category) })))
+}
 
 export async function seedDatabase() {
   console.log("Seeding database...")
@@ -17,6 +36,7 @@ export async function seedDatabase() {
       slug: "creation-entreprise",
       description: "Pack complet d'immatriculation au RCCM, obtention du N° IFU, déclaration d'établissement et affichage légal.",
       category: "Création d'entreprise",
+      categoryId: await categoryId("document_type", "Création d'entreprise"),
       price: 50000,
       createdBy: "system",
     })
@@ -30,6 +50,7 @@ export async function seedDatabase() {
       slug: "casier-judiciaire",
       description: "Extrait du casier judiciaire délivré par le Ministère de la Justice du Bénin.",
       category: "Administratif",
+      categoryId: await categoryId("document_type", "Administratif"),
       price: 5000,
       createdBy: "system",
     })
@@ -77,7 +98,8 @@ export async function seedDatabase() {
   // Seed Resources (Markdown : le HTML n'est pas interprété)
   const existingArticles = await db.select().from(resourceArticle).limit(1)
   if (existingArticles.length === 0) {
-    await db.insert(resourceArticle).values([
+    await db.insert(resourceArticle).values(
+      await withCategoryIds("resource_article", [
       {
         title: "Comment créer sa SARL au Bénin en 2026 : le guide complet",
         slug: "guide-creation-sarl-benin",
@@ -125,13 +147,14 @@ Dans les **6 mois** suivant la clôture de l'exercice, le gérant convoque les a
 
 Le procès-verbal d'AGO et les états financiers sont déposés au greffe pour rester en conformité.`,
       },
-    ])
+    ]))
   }
 
   // Seed Legal Templates
   const existingTemplates = await db.select().from(legalTemplate).limit(1)
   if (existingTemplates.length === 0) {
-    await db.insert(legalTemplate).values([
+    await db.insert(legalTemplate).values(
+      await withCategoryIds("legal_template", [
       {
         title: "Statuts constitutifs SARL / SUARL (OHADA)",
         category: "Statuts",
@@ -226,7 +249,7 @@ Fait à Cotonou, le {{date}}.`,
         isFree: false,
         price: 10000,
       },
-    ])
+    ]))
   }
 
   console.log("Database seeded successfully!")

@@ -25,7 +25,7 @@ export function RequestAdminControls({
   currentAssigneeId,
   assignees,
 }: {
-  requestId: number
+  requestId: string
   currentStatus: string
   currentAssigneeId: string | null
   assignees: Assignee[]

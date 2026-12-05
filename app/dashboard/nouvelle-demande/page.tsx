@@ -54,7 +54,11 @@ export default async function NewRequestPage({
           )}
 
           <Card className="mt-6 max-w-2xl p-6">
-            <FormLoader userId={user.id} documentTypeId={selected.id} price={selected.price} legalForm={forme} />
+            <FormLoader
+              userId={user.id}
+              documentTypeId={selected.id}
+              documentTypePublicId={selected.publicId}
+              price={selected.price} legalForm={forme} />
           </Card>
         </>
       )}
@@ -83,11 +87,13 @@ async function ServicePicker() {
 async function FormLoader({
   userId,
   documentTypeId,
+  documentTypePublicId,
   price,
   legalForm,
 }: {
   userId: string
   documentTypeId: number
+  documentTypePublicId: string
   price: number
   legalForm?: string
 }) {
@@ -95,9 +101,9 @@ async function FormLoader({
   return (
     <RequestForm
       userId={userId}
-      documentTypeId={documentTypeId}
+      documentTypeId={documentTypePublicId}
       price={price}
-      companies={companies.map((c) => ({ id: c.id, name: c.name }))}
+      companies={companies.map((c) => ({ id: c.publicId, name: c.name }))}
       fields={fields}
       initialValues={legalForm ? { legal_form: legalForm } : undefined}
     />

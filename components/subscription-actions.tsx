@@ -16,7 +16,7 @@ export function SubscriptionActions({
   status,
   canceled,
 }: {
-  subscriptionId: number
+  subscriptionId: string
   planId: string
   status: string
   canceled: boolean

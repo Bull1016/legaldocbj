@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import { ArrowLeft } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
@@ -12,9 +13,8 @@ export default async function MyLegalAdviceDetailPage({ params }: { params: Prom
   const user = await getSessionUser()
   if (!user) redirect("/sign-in?next=/dashboard/conseils")
   const { id } = await params
-  const adviceId = Number(id)
-  if (!Number.isInteger(adviceId)) notFound()
-  const advice = await getMyLegalAdviceDetail(adviceId)
+  const publicId = parsePublicId(id) ?? notFound()
+  const advice = await getMyLegalAdviceDetail(publicId)
   if (!advice) notFound()
 
   return (

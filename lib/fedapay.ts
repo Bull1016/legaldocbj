@@ -390,9 +390,11 @@ export async function processPaymentSuccess({
       })
       .where(eq(payment.id, existingPayment.id))
 
+    let requestPublicId: string | null = null
     if (existingPayment.requestId) {
       const [req] = await tx.select().from(request).where(eq(request.id, existingPayment.requestId)).for("update")
       if (req) {
+        requestPublicId = req.publicId
         // Paiement à la soumission : un brouillon payé part chez les agents.
         const submitNow = req.status === "draft"
         await tx
@@ -450,7 +452,7 @@ export async function processPaymentSuccess({
       tx
     )
 
-    return { alreadyApproved: false as const, payment: existingPayment }
+    return { alreadyApproved: false as const, payment: existingPayment, requestPublicId }
   })
 
   if (outcome.alreadyApproved) {
@@ -463,7 +465,8 @@ export async function processPaymentSuccess({
       to: userRecord.email,
       reference,
       amount: outcome.payment.amount,
-      path: outcome.payment.requestId ? `/dashboard/demandes/${outcome.payment.requestId}` : "/dashboard/abonnement",
+      // Lien de l'e-mail : UUID public de la demande, jamais l'id interne.
+      path: outcome.requestPublicId ? `/dashboard/demandes/${outcome.requestPublicId}` : "/dashboard/abonnement",
     })
   }
 

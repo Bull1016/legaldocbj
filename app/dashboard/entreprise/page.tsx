@@ -17,8 +17,9 @@ export default async function MyCompanyPage() {
         Votre dossier juridique : identité de l&apos;entreprise et calendrier des obligations fiscales, sociales et juridiques.
       </p>
       <CompanyManager
+        // UUID publics : ce sont eux que reçoivent les actions.
         companies={companies.map((c) => ({
-          id: c.id,
+          id: c.publicId,
           name: c.name,
           legalForm: c.legalForm,
           status: c.status,
@@ -29,8 +30,8 @@ export default async function MyCompanyPage() {
           city: c.city,
         }))}
         obligations={obligations.map((o) => ({
-          id: o.id,
-          companyId: o.companyId,
+          id: o.publicId,
+          companyId: companies.find((c) => c.id === o.companyId)?.publicId ?? "",
           title: o.title,
           description: o.description,
           category: o.category,

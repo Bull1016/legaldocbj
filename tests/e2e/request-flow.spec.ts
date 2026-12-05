@@ -14,7 +14,8 @@ test("démarche payante de bout en bout", async ({ page }) => {
   await waitForHydration(page)
   await page.getByRole("button", { name: /Simuler le paiement/ }).click()
 
-  await expect(page).toHaveURL(/\/dashboard\/demandes\/\d+$/)
+  // Les liens portent l'UUID public de la demande, jamais l'id interne.
+  await expect(page).toHaveURL(/\/dashboard\/demandes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   await expect(page.getByText("Payée", { exact: true })).toBeVisible()
   await expect(page.getByText("Paiement reçu, demande soumise")).toBeVisible()
   const requestUrl = new URL(page.url()).pathname
@@ -27,6 +28,9 @@ test("démarche payante de bout en bout", async ({ page }) => {
   await page.getByRole("option", { name: "Infos requises" }).click()
   await page.getByPlaceholder(/Vos documents sont conformes/).fill("Merci de préciser votre lieu de naissance.")
   await page.getByRole("button", { name: "Mettre à jour le statut" }).click()
+  // Attendre la fin de l'action serveur : le message saisi est déjà visible dans le champ,
+  // il ne prouve pas que le statut est enregistré.
+  await expect(page.getByText("Statut mis à jour avec succès")).toBeVisible()
   await expect(page.getByText("Merci de préciser votre lieu de naissance.").first()).toBeVisible()
 
   await page.goto("/admin/journal")

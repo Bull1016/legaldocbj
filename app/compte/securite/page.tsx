@@ -45,7 +45,11 @@ export default async function AccountSecurityPage({
 
         <Card className="mt-6 p-6">
           <h2 className="mb-4 font-serif text-xl font-semibold">Vérification en deux étapes</h2>
-          <TwoFactorSettings enabled={user.twoFactorEnabled} canDisable={!staff} />
+          <TwoFactorSettings
+            enabled={user.twoFactorEnabled}
+            canDisable={!staff}
+            redirectAfterEnable={staff ? "/admin" : undefined}
+          />
         </Card>
       </main>
     </div>

@@ -7,6 +7,9 @@ import { createRequest, submitRequest } from "@/app/actions/requests"
 import { adminSaveDocumentFields, adminUpdateRequestStatus, adminUpdateUserRole } from "@/app/actions/admin"
 import { addField, createDocumentType, createRequest as insertRequest, createUser, resetDatabase, type TestUser } from "./helpers"
 
+/** UUID valide qui ne correspond à aucune ligne. */
+const MISSING_ID = "00000000-0000-4000-8000-000000000000"
+
 // Session simulée : chaque test choisit l'utilisateur connecté.
 const session = vi.hoisted(() => ({ current: null as null | TestUser }))
 vi.mock("@/lib/session", () => ({
@@ -26,7 +29,7 @@ beforeEach(async () => {
 
 describe("contrôle d'accès", () => {
   it("refuse un visiteur anonyme", async () => {
-    expect(await createRequest({ documentTypeId: 1, values: [], submit: false })).toEqual({
+    expect(await createRequest({ documentTypeId: MISSING_ID, values: [], submit: false })).toEqual({
       ok: false,
       error: "Vous devez être connecté",
     })
@@ -34,13 +37,13 @@ describe("contrôle d'accès", () => {
 
   it("refuse les actions du back-office à un client", async () => {
     session.current = await createUser("client")
-    const result = await adminUpdateRequestStatus(1, "completed", "")
+    const result = await adminUpdateRequestStatus(MISSING_ID, "completed", "")
     expect(result.ok).toBe(false)
   })
 
   it("exige la 2FA du personnel", async () => {
     session.current = { ...(await createUser("agent")), twoFactorEnabled: false }
-    const result = await adminUpdateRequestStatus(1, "in_review", "")
+    const result = await adminUpdateRequestStatus(MISSING_ID, "in_review", "")
     expect(!result.ok && result.error).toMatch(/deux étapes/)
   })
 
@@ -63,7 +66,7 @@ describe("createRequest", () => {
     const other = await createDocumentType(0)
     const foreign = await addField(other.id)
     const result = await createRequest({
-      documentTypeId: type.id,
+      documentTypeId: type.publicId,
       values: [{ fieldId: foreign.id, value: "x" }],
       submit: false,
     })
@@ -75,7 +78,7 @@ describe("createRequest", () => {
     const type = await createDocumentType(0)
     const file = await addField(type.id, { fieldType: "file", required: false })
     const result = await createRequest({
-      documentTypeId: type.id,
+      documentTypeId: type.publicId,
       values: [{ fieldId: file.id, fileUrl: "https://x.private.blob.vercel-storage.com/requests/autre/x.pdf" }],
       submit: false,
     })
@@ -86,7 +89,7 @@ describe("createRequest", () => {
     session.current = await createUser("client")
     const type = await createDocumentType(0)
     const select = await addField(type.id, { fieldType: "select", options: ["SARL", "SA"] })
-    const result = await createRequest({ documentTypeId: type.id, values: [{ fieldId: select.id, value: "GIE" }], submit: true })
+    const result = await createRequest({ documentTypeId: type.publicId, values: [{ fieldId: select.id, value: "GIE" }], submit: true })
     expect(!result.ok && result.error).toMatch(/non proposée/)
   })
 
@@ -94,7 +97,7 @@ describe("createRequest", () => {
     session.current = await createUser("client")
     const type = await createDocumentType(0)
     await addField(type.id, { label: "Nom complet" })
-    const result = await createRequest({ documentTypeId: type.id, values: [], submit: true })
+    const result = await createRequest({ documentTypeId: type.publicId, values: [], submit: true })
     expect(result).toEqual({ ok: false, error: 'Le champ "Nom complet" est obligatoire' })
   })
 
@@ -103,13 +106,13 @@ describe("createRequest", () => {
     const free = await createDocumentType(0)
     const paid = await createDocumentType(5000)
 
-    const a = await createRequest({ documentTypeId: free.id, values: [], submit: true })
-    const b = await createRequest({ documentTypeId: paid.id, values: [], submit: true })
+    const a = await createRequest({ documentTypeId: free.publicId, values: [], submit: true })
+    const b = await createRequest({ documentTypeId: paid.publicId, values: [], submit: true })
     if (!a.ok || !b.ok) throw new Error("création impossible")
     expect(b.data.paymentUrl).toContain("/dashboard/paiement/")
 
-    const [ra] = await db.select().from(request).where(eq(request.id, a.data.id))
-    const [rb] = await db.select().from(request).where(eq(request.id, b.data.id))
+    const [ra] = await db.select().from(request).where(eq(request.publicId, a.data.id))
+    const [rb] = await db.select().from(request).where(eq(request.publicId, b.data.id))
     expect(ra.status).toBe("submitted")
     expect(rb).toMatchObject({ status: "draft", paymentStatus: "pending" })
   })
@@ -119,7 +122,7 @@ describe("createRequest", () => {
     const type = await createDocumentType(0)
     const req = await insertRequest(owner.id, type.id)
     session.current = await createUser("client")
-    expect(await submitRequest(req.id)).toEqual({ ok: false, error: "Demande introuvable" })
+    expect(await submitRequest(req.publicId)).toEqual({ ok: false, error: "Demande introuvable" })
   })
 })
 
@@ -130,10 +133,10 @@ describe("back-office", () => {
     const type = await createDocumentType(0)
     const req = await insertRequest(client.id, type.id, "submitted")
 
-    expect((await adminUpdateRequestStatus(req.id, "completed", "")).ok).toBe(false)
-    expect((await adminUpdateRequestStatus(req.id, "in_review", "")).ok).toBe(true)
-    expect((await adminUpdateRequestStatus(req.id, "completed", "Terminé")).ok).toBe(true)
-    expect((await adminUpdateRequestStatus(req.id, "in_review", "")).ok).toBe(false)
+    expect((await adminUpdateRequestStatus(req.publicId, "completed", "")).ok).toBe(false)
+    expect((await adminUpdateRequestStatus(req.publicId, "in_review", "")).ok).toBe(true)
+    expect((await adminUpdateRequestStatus(req.publicId, "completed", "Terminé")).ok).toBe(true)
+    expect((await adminUpdateRequestStatus(req.publicId, "in_review", "")).ok).toBe(false)
   })
 
   it("archive un champ déjà utilisé au lieu de le supprimer", async () => {
@@ -145,7 +148,7 @@ describe("back-office", () => {
     const req = await insertRequest(client.id, type.id)
     await db.insert(requestValue).values({ requestId: req.id, fieldId: used.id, fieldKey: "used", value: "x" })
 
-    const result = await adminSaveDocumentFields(type.id, [
+    const result = await adminSaveDocumentFields(type.publicId, [
       { label: "Nouveau", fieldKey: "nouveau", fieldType: "text", required: false, sortOrder: 3 },
     ])
     expect(result.ok).toBe(true)

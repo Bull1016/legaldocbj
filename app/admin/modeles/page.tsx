@@ -3,6 +3,7 @@ import { Plus } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { buttonVariants } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { TemplateAccessSwitch, TemplatePublishedSwitch } from "@/components/template-status-switches"
 import { adminGetTemplates } from "@/lib/admin-queries"
 import { getAdminPageUser } from "@/lib/authz"
 
@@ -33,18 +34,26 @@ export default async function AdminTemplatesPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {templates.map((t) => (
+            {templates.map((t) => {
+              // Seuls ces champs vont au composant client (pas le texte du modèle).
+              const row = { id: t.publicId, title: t.title, published: t.published, isFree: t.isFree, price: t.price }
+              return (
               <TableRow key={t.id}>
                 <TableCell className="pl-6">
-                  <Link href={`/admin/modeles/${t.id}`} className="font-medium hover:underline">
+                  <Link href={`/admin/modeles/${t.publicId}`} className="font-medium hover:underline">
                     {t.title}
                   </Link>
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">{t.category}</TableCell>
-                <TableCell className="text-sm">{t.isFree ? "Gratuit" : "Abonnés"}</TableCell>
-                <TableCell className="pr-6 text-sm">{t.published ? "Publié" : "Brouillon"}</TableCell>
+                <TableCell>
+                  <TemplateAccessSwitch template={row} />
+                </TableCell>
+                <TableCell className="pr-6">
+                  <TemplatePublishedSwitch template={row} />
+                </TableCell>
               </TableRow>
-            ))}
+              )
+            })}
           </TableBody>
         </Table>
       </Card>

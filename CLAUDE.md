@@ -80,6 +80,7 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Les changements de statut passent par `canStaffTransition()` ; ne pas écrire un statut sans vérifier la transition.
 - Valider les valeurs fermées contre leurs listes : rôles (`ROLES`), statuts (`REQUEST_STATUSES`), types de champs (`FIELD_TYPES`).
 - Ne jamais faire confiance à un identifiant ou une URL envoyés par le client (`fieldId`, `fileUrl`, `userId`…) : vérifier l'appartenance côté serveur.
+- Identifiants publics : les URL, les liens des e-mails et les arguments des actions utilisent la colonne `publicId` (UUID, validée par `publicIdSchema` / `parsePublicId` de `lib/public-id.ts`, `notFound()` si invalide) ; l'id interne (`serial`) ne sort pas du serveur, sauf `fieldId` et `categoryId` imbriqués dans les formulaires. Dans les requêtes de liste, `id` contient le `publicId`. Toute nouvelle table exposée reçoit `publicId: uuid("publicId").notNull().defaultRandom().unique()`.
 - Ne rien exporter d'un fichier `"use server"` qui ne soit pas une action : chaque export devient appelable. Les helpers serveur vont dans `lib/` avec `import "server-only"`.
 - Fichiers téléversés : téléversement client via `/api/uploads` uniquement (pas de fichier dans une server action), liste blanche de `lib/uploads.ts`, propriété et magic bytes revérifiés côté serveur avant enregistrement, servis en `Content-Disposition: attachment`. Pas de `dangerouslySetInnerHTML` sur du contenu non assaini.
 - Le paiement simulé (`?simulated=true`) passe toujours par `isSimulatedPaymentAllowed()` (sandbox, sans clé, hors production).
@@ -120,10 +121,11 @@ Flux de données : lecture directe en base dans les Server Components ; mutation
 - Statuts d'une demande : `draft → submitted → in_review → need_info ↔ submitted → completed | rejected`.
 - Une démarche (`document_type`) a des champs dynamiques (`document_field`) ; les réponses sont dans `request_value`, l'historique dans `request_event`.
 - `document_field.options` : `jsonb` (`string[]`), utilisé seulement pour le type `select`.
+- Catégories (démarches, modèles d'actes, articles) : table `category` avec un `domain` (`CATEGORY_DOMAINS`, `lib/categories.ts`), création réservée aux admins (`createCategoryAction`). Les contenus stockent `categoryId` (vérifié par domaine via `resolveCategory`, `lib/category-store.ts`) **et** une copie du nom dans la colonne texte `category`, lue par les pages publiques : toujours écrire les deux.
 - Paiement à la soumission : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
 - FedaPay : le type d'événement webhook est dans `name` ; la ressource API est sous la clé `"v1/transaction"` (utiliser `extractFedaPayTransaction`) ; `callback_url` = page de retour client, le webhook se configure dans le tableau de bord FedaPay.
 - Abonnement : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
-- Articles en Markdown (`components/markdown.tsx`), jamais de HTML brut.
+- Articles en Markdown (rendu `components/markdown.tsx`, saisie WYSIWYG `components/markdown-editor.tsx` qui produit du Markdown), jamais de HTML brut. Suppression d'un article = archivage (`archivedAt`) : toute lecture ou écriture d'article filtre `archivedAt IS NULL`.
 - Le webhook FedaPay fait foi : il vérifie signature, montant et devise, puis appelle `processPaymentSuccess` (ou `markPaymentFailed`). La page de retour revérifie aussi le statut auprès de FedaPay.
 - Tâche quotidienne `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7).
 - Rétention (cron quotidien) : pièces des demandes clôturées supprimées après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans, sauf `legalHold`.

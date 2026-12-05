@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Plus, Edit2, Sliders, Save, X, FileText, Check, AlertCircle } from "lucide-react"
+import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,34 +18,48 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table"
-import { adminCreateDocumentType, adminUpdateDocumentType } from "@/app/actions/admin"
+import { adminCreateDocumentType, adminSetDocumentTypeActive, adminUpdateDocumentType } from "@/app/actions/admin"
+import { createCategoryAction } from "@/app/actions/categories"
+import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
+import { RowActionsMenu } from "@/components/row-actions-menu"
+import { StatusSwitch } from "@/components/status-switch"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { formatPrice } from "@/lib/status"
 import Link from "next/link"
 
 type DocTypeItem = {
-  id: number
+  /** UUID public. */
+  id: string
   name: string
   slug: string
   description: string | null
   category: string | null
+  categoryId: number | null
   price: number
   active: boolean
   fieldCount: number
 }
 
-export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTypeItem[] }) {
+// La liste vient des props (pas d'état local) : router.refresh() après une écriture
+// renvoie la liste à jour depuis le serveur.
+export function DemarchesManager({
+  demarches,
+  categories,
+}: {
+  demarches: DocTypeItem[]
+  categories: CategoryOption[]
+}) {
   const router = useRouter()
-  const [demarches, setDemarches] = useState<DocTypeItem[]>(initialDemarches)
 
   // Form States
   const [formOpen, setFormOpen] = useState(false)
-  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   const [name, setName] = useState("")
   const [slug, setSlug] = useState("")
   const [description, setDescription] = useState("")
-  const [category, setCategory] = useState("")
+  const [categoryId, setCategoryId] = useState<number | null>(null)
   const [priceXOF, setPriceXOF] = useState("0")
   const [active, setActive] = useState(true)
 
@@ -54,7 +68,7 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
     setName("")
     setSlug("")
     setDescription("")
-    setCategory("")
+    setCategoryId(null)
     setPriceXOF("0")
     setActive(true)
     setFormOpen(true)
@@ -65,10 +79,12 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
     setName(item.name)
     setSlug(item.slug)
     setDescription(item.description ?? "")
-    setCategory(item.category ?? "")
+    setCategoryId(item.categoryId)
     setPriceXOF(item.price.toString())
     setActive(item.active)
     setFormOpen(true)
+    // Le formulaire s'ouvre en haut de page : on y ramène l'utilisateur.
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   function closeForm() {
@@ -115,7 +131,7 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
           name,
           slug,
           description,
-          category,
+          categoryId,
           price: priceValue,
           active,
         })
@@ -129,7 +145,7 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
           name,
           slug,
           description,
-          category,
+          categoryId,
           price: priceValue,
           active,
         })
@@ -202,11 +218,15 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="demarche-category">Catégorie</Label>
-                <Input
+                <CategoryCombobox
+                  // Remonté à chaque ouverture : la saisie repart de la catégorie de la démarche éditée.
+                  key={editingId ?? "nouvelle"}
                   id="demarche-category"
-                  placeholder="Ex: Personnel, Entreprise"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  categories={categories}
+                  value={categoryId}
+                  onValueChange={setCategoryId}
+                  onCreate={(name) => createCategoryAction({ domain: "document_type", name })}
+                  placeholder="Ex : Personnel, Entreprise"
                 />
               </div>
 
@@ -308,36 +328,36 @@ export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTy
                     )}
                   </TableCell>
                   <TableCell>
-                    {item.active ? (
-                      <span className="text-xs font-semibold px-2 py-0.5 bg-success/10 text-success rounded border border-success/30">
-                        Active
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold px-2 py-0.5 bg-muted text-muted-foreground rounded border border-border">
-                        Inactive
-                      </span>
-                    )}
+                    <StatusSwitch
+                      checked={item.active}
+                      label={`Démarche « ${item.name} » active`}
+                      onLabel="Active"
+                      offLabel="Inactive"
+                      confirmTitle={(next) => (next ? "Activer cette démarche ?" : "Désactiver cette démarche ?")}
+                      confirmDescription={(next) =>
+                        next ? (
+                          <>« {item.name} » sera de nouveau proposée dans le catalogue et pourra recevoir des demandes.</>
+                        ) : (
+                          <>
+                            « {item.name} » disparaîtra du catalogue et ne pourra plus recevoir de nouvelles demandes.
+                            Les demandes déjà créées ne sont pas modifiées.
+                          </>
+                        )
+                      }
+                      confirmLabel={(next) => (next ? "Activer" : "Désactiver")}
+                      successMessage={(next) => (next ? "Démarche activée" : "Démarche désactivée")}
+                      onConfirm={(next) => adminSetDocumentTypeActive(item.id, next)}
+                    />
                   </TableCell>
                   <TableCell className="pr-6 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openEdit(item)}
-                        className="gap-1.5 h-8 text-xs"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" /> Modifier
-                      </Button>
-                      <Button
-                        nativeButton={false}
-                        render={<Link href={`/admin/demarches/${item.id}/champs`} />}
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 h-8 text-xs"
-                      >
-                        <Sliders className="h-3.5 w-3.5" aria-hidden="true" /> Configurer les champs
-                      </Button>
-                    </div>
+                    <RowActionsMenu label={`Actions pour « ${item.name} »`}>
+                      <DropdownMenuItem onClick={() => openEdit(item)}>
+                        <Edit2 className="mr-2 h-4 w-4" aria-hidden="true" /> Modifier
+                      </DropdownMenuItem>
+                      <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/champs`} />}>
+                        <Sliders className="mr-2 h-4 w-4" aria-hidden="true" /> Configurer les champs
+                      </DropdownMenuItem>
+                    </RowActionsMenu>
                   </TableCell>
                 </TableRow>
               ))}

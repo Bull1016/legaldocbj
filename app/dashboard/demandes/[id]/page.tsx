@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import { ArrowLeft, LayoutDashboard, FilePlus2, FileText, Download } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -19,12 +20,11 @@ export default async function RequestDetailPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
-  const requestId = Number(id)
-  if (Number.isNaN(requestId)) notFound()
+  const publicId = parsePublicId(id) ?? notFound()
 
   const user = await getSessionUser()
   if (!user) redirect("/sign-in?next=/dashboard")
-  const detail = await getMyRequestDetail(requestId)
+  const detail = await getMyRequestDetail(publicId)
   if (!detail) notFound()
 
   const { request: req, documentType, values, events, fields } = detail
@@ -82,13 +82,13 @@ export default async function RequestDetailPage({
           </p>
           <div className="flex flex-wrap gap-2">
             <Link
-              href={`/dashboard/demandes/${req.id}/modifier`}
+              href={`/dashboard/demandes/${req.publicId}/modifier`}
               className={buttonVariants({ variant: "outline", size: "sm" })}
             >
               Modifier
             </Link>
             <SubmitDraftButton
-              requestId={req.id}
+              requestId={req.publicId}
               label={awaitingPayment ? `Payer ${formatPrice(price)}` : "Soumettre la demande"}
             />
           </div>
@@ -109,7 +109,7 @@ export default async function RequestDetailPage({
                   <dd className="text-sm">
                     {v.fileUrl ? (
                       <a
-                        href={`/api/documents/${v.id}`}
+                        href={`/api/documents/${v.publicId}`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-2 text-primary underline"

@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import { ArrowLeft } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { LegalAdviceBadge } from "@/components/legal-advice-badge"
@@ -12,10 +13,9 @@ export const dynamic = "force-dynamic"
 export default async function AdminLegalAdviceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   await getStaffPageUser("/admin/conseils")
   const { id } = await params
-  const adviceId = Number(id)
-  if (!Number.isInteger(adviceId)) notFound()
+  const publicId = parsePublicId(id) ?? notFound()
 
-  const detail = await staffGetLegalAdviceDetail(adviceId)
+  const detail = await staffGetLegalAdviceDetail(publicId)
   if (!detail) notFound()
   const { advice, client, assignees, answeredByName } = detail
 
@@ -56,7 +56,7 @@ export default async function AdminLegalAdviceDetailPage({ params }: { params: P
         </div>
         <Card className="h-fit p-6">
           <LegalAdviceControls
-            adviceId={advice.id}
+            adviceId={advice.publicId}
             status={advice.status}
             assignedAgentId={advice.assignedAgentId}
             currentResponse={advice.response}

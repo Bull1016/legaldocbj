@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { adminSaveDocumentFields } from "@/app/actions/admin"
+import { HelpTooltip } from "@/components/help-tooltip"
 import { FIELD_TYPES } from "@/lib/status"
 import Link from "next/link"
 
@@ -49,7 +50,7 @@ export function DemarcheFieldsEditor({
   documentTypeName,
   initialFields,
 }: {
-  documentTypeId: number
+  documentTypeId: string
   documentTypeName: string
   initialFields: InitialField[]
 }) {
@@ -190,84 +191,99 @@ export function DemarcheFieldsEditor({
             </Button>
           </Card>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-6">
             {fields.map((field, idx) => (
-              <Card key={idx} className="p-5 relative">
-                <div className="absolute top-4 right-4">
+              <Card key={idx} className="gap-0 p-0">
+                <div className="flex items-center justify-between gap-3 border-b px-6 py-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Champ {idx + 1}</p>
+                    <p className="truncate font-semibold text-foreground">{field.label.trim() || "Nouveau champ"}</p>
+                  </div>
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                    className="shrink-0 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => removeField(idx)}
+                    aria-label={`Supprimer le champ ${idx + 1}`}
                   >
-                    <Trash className="h-4 w-4" />
+                    <Trash className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Supprimer</span>
                   </Button>
                 </div>
 
-                {/* Responsive grid: 1 col → 2 col at md → 4 col at xl */}
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 pr-10">
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`label-${idx}`}>Libellé (Affiché au client)</Label>
-                    <Input
-                      id={`label-${idx}`}
-                      placeholder="Ex: Numéro de téléphone"
-                      value={field.label}
-                      onChange={(e) => updateField(idx, { label: e.target.value })}
-                      required
-                    />
+                <div className="space-y-6 px-6 py-6">
+                  <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor={`label-${idx}`}>Libellé (affiché au client)</Label>
+                      <Input
+                        id={`label-${idx}`}
+                        placeholder="Ex : Numéro de téléphone"
+                        value={field.label}
+                        onChange={(e) => updateField(idx, { label: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor={`key-${idx}`}>Clé technique (unique, sans espace)</Label>
+                      <Input
+                        id={`key-${idx}`}
+                        placeholder="Ex : telephone_client"
+                        value={field.fieldKey}
+                        onChange={(e) => updateField(idx, { fieldKey: e.target.value })}
+                        className="font-mono"
+                        required
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor={`type-${idx}`}>Type de saisie</Label>
+                      <Select
+                        items={FIELD_TYPE_ITEMS}
+                        value={field.fieldType}
+                        onValueChange={(val) => val && updateField(idx, { fieldType: val })}
+                      >
+                        <SelectTrigger id={`type-${idx}`} className="w-full">
+                          <SelectValue placeholder="Type de saisie" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {FIELD_TYPES.map((t) => (
+                            <SelectItem key={t.value} value={t.value}>
+                              {t.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Label htmlFor={`order-${idx}`}>Ordre de tri</Label>
+                        <HelpTooltip field="Ordre de tri">
+                          Position du champ dans le formulaire présenté au client : les champs s&apos;affichent du plus
+                          petit au plus grand nombre (de 0 à 1000). Laissez des écarts (10, 20, 30…) pour pouvoir
+                          insérer un champ entre deux sans tout renuméroter.
+                        </HelpTooltip>
+                      </div>
+                      <Input
+                        id={`order-${idx}`}
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step={1}
+                        value={field.sortOrder}
+                        onChange={(e) => updateField(idx, { sortOrder: Number(e.target.value) })}
+                        required
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`key-${idx}`}>Clé technique (Unique, sans espace)</Label>
-                    <Input
-                      id={`key-${idx}`}
-                      placeholder="Ex: telephone_client"
-                      value={field.fieldKey}
-                      onChange={(e) => updateField(idx, { fieldKey: e.target.value })}
-                      required
-                    />
-                  </div>
-
-                  {/* Shadcn Select instead of native <select> */}
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`type-${idx}`}>Type de saisie</Label>
-                    <Select
-                      items={FIELD_TYPE_ITEMS}
-                      value={field.fieldType}
-                      onValueChange={(val) => val && updateField(idx, { fieldType: val })}
-                    >
-                      <SelectTrigger id={`type-${idx}`}>
-                        <SelectValue placeholder="Type de saisie" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {FIELD_TYPES.map((t) => (
-                          <SelectItem key={t.value} value={t.value}>
-                            {t.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`order-${idx}`}>Ordre de tri</Label>
-                    <Input
-                      id={`order-${idx}`}
-                      type="number"
-                      value={field.sortOrder}
-                      onChange={(e) => updateField(idx, { sortOrder: Number(e.target.value) })}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-4 sm:grid-cols-2 mt-4 pr-10">
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`help-${idx}`}>Texte d&apos;aide / Consignes</Label>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={`help-${idx}`}>Texte d&apos;aide / consignes</Label>
                     <Input
                       id={`help-${idx}`}
-                      placeholder="Ex: Fournissez un numéro au format international."
+                      placeholder="Ex : Fournissez un numéro au format international."
                       value={field.helpText}
                       onChange={(e) => updateField(idx, { helpText: e.target.value })}
                     />
@@ -283,7 +299,7 @@ export function DemarcheFieldsEditor({
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 mt-4">
+                <div className="flex items-center gap-3 rounded-b-xl border-t bg-muted/40 px-6 py-4">
                   <Switch
                     id={`req-${idx}`}
                     checked={field.required}
@@ -341,7 +357,7 @@ function OptionsEditor({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <Label htmlFor={`options-input-${fieldIndex}`}>Options de la liste déroulante</Label>
       <div className="flex flex-wrap gap-1.5 p-2 rounded-md border border-input bg-background min-h-[2.5rem]">
         {options.map((opt) => (
@@ -371,7 +387,7 @@ function OptionsEditor({
           className="flex-1 min-w-[8rem] bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
-      <span className="text-[10px] text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         Appuyez sur Entrée ou virgule pour ajouter chaque option.
       </span>
     </div>

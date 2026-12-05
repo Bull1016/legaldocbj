@@ -13,6 +13,7 @@ import { createAuditLog } from "@/lib/audit"
 import { requireStaff } from "@/lib/authz"
 import { notifyLegalAdviceAnswered } from "@/lib/notifications"
 import { isStaff } from "@/lib/roles"
+import { publicIdSchema } from "@/lib/public-id"
 import { user as userTable } from "@/lib/db/schema"
 
 const MAX_REQUESTS_PER_DAY = 5
@@ -65,16 +66,17 @@ export async function createLegalAdviceAction(rawInput: unknown) {
       description: parsed.data.description,
       status: "pending",
     })
-    .returning({ id: legalAdvice.id })
+    .returning({ publicId: legalAdvice.publicId })
 
   revalidatePath("/dashboard/conseils")
   revalidatePath("/admin/conseils")
-  return { success: true as const, id: created.id }
+  return { success: true as const, id: created.publicId }
 }
 
-const idSchema = z.number().int().positive()
+const idSchema = publicIdSchema
 
-function revalidateAdvice(id: number) {
+/** `id` : UUID public (chemins des pages). */
+function revalidateAdvice(id: string) {
   revalidatePath(`/admin/conseils/${id}`)
   revalidatePath("/admin/conseils")
   revalidatePath(`/dashboard/conseils/${id}`)
@@ -82,13 +84,13 @@ function revalidateAdvice(id: number) {
 }
 
 /** Prise en charge (ou désassignation) d'une question par un membre du personnel. */
-export async function assignLegalAdviceAction(id: number, agentId: string | null): Promise<ActionResult> {
+export async function assignLegalAdviceAction(id: string, agentId: string | null): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireStaff()
     const input = z.object({ id: idSchema, agentId: z.string().min(1).max(100).nullable() }).parse({ id, agentId })
 
     await db.transaction(async (tx) => {
-      const [advice] = await tx.select().from(legalAdvice).where(eq(legalAdvice.id, input.id)).for("update")
+      const [advice] = await tx.select().from(legalAdvice).where(eq(legalAdvice.publicId, input.id)).for("update")
       if (!advice) throw new ActionError("Question introuvable")
       if (advice.status === "closed") throw new ActionError("Cette question est clôturée")
 
@@ -109,7 +111,7 @@ export async function assignLegalAdviceAction(id: number, agentId: string | null
           status: advice.status === "answered" ? "answered" : input.agentId ? "assigned" : "pending",
           updatedAt: new Date(),
         })
-        .where(eq(legalAdvice.id, input.id))
+        .where(eq(legalAdvice.id, advice.id))
 
       await createAuditLog(
         {
@@ -118,7 +120,7 @@ export async function assignLegalAdviceAction(id: number, agentId: string | null
           actorRole: me.role,
           action: "LEGAL_ADVICE_ASSIGNED",
           entityType: "legal_advice",
-          entityId: input.id,
+          entityId: advice.id,
           details: { from: advice.assignedAgentId, to: input.agentId },
         },
         tx
@@ -140,13 +142,13 @@ const answerSchema = z.object({
 })
 
 /** Réponse (ou correction de la réponse) ; le client est prévenu par e-mail. */
-export async function answerLegalAdviceAction(id: number, response: string): Promise<ActionResult> {
+export async function answerLegalAdviceAction(id: string, response: string): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireStaff()
     const input = answerSchema.parse({ id, response })
 
     const client = await db.transaction(async (tx) => {
-      const [advice] = await tx.select().from(legalAdvice).where(eq(legalAdvice.id, input.id)).for("update")
+      const [advice] = await tx.select().from(legalAdvice).where(eq(legalAdvice.publicId, input.id)).for("update")
       if (!advice) throw new ActionError("Question introuvable")
       if (advice.status === "closed") throw new ActionError("Cette question est clôturée")
 
@@ -160,7 +162,7 @@ export async function answerLegalAdviceAction(id: number, response: string): Pro
           assignedAgentId: advice.assignedAgentId ?? me.id,
           updatedAt: new Date(),
         })
-        .where(eq(legalAdvice.id, input.id))
+        .where(eq(legalAdvice.id, advice.id))
 
       await createAuditLog(
         {
@@ -169,7 +171,7 @@ export async function answerLegalAdviceAction(id: number, response: string): Pro
           actorRole: me.role,
           action: "LEGAL_ADVICE_ANSWERED",
           entityType: "legal_advice",
-          entityId: input.id,
+          entityId: advice.id,
           details: { firstAnswer: !advice.response },
         },
         tx
@@ -184,14 +186,14 @@ export async function answerLegalAdviceAction(id: number, response: string): Pro
     })
 
     if (client) {
-      await notifyLegalAdviceAnswered({ to: client.email, name: client.name, adviceId: input.id, subject: client.subject })
+      await notifyLegalAdviceAnswered({ to: client.email, name: client.name, advicePublicId: input.id, subject: client.subject })
     }
     revalidateAdvice(input.id)
     return undefined
   })
 }
 
-export async function closeLegalAdviceAction(id: number): Promise<ActionResult> {
+export async function closeLegalAdviceAction(id: string): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireStaff()
     const adviceId = idSchema.parse(id)
@@ -199,7 +201,7 @@ export async function closeLegalAdviceAction(id: number): Promise<ActionResult> 
       const [updated] = await tx
         .update(legalAdvice)
         .set({ status: "closed", updatedAt: new Date() })
-        .where(and(eq(legalAdvice.id, adviceId), ne(legalAdvice.status, "closed")))
+        .where(and(eq(legalAdvice.publicId, adviceId), ne(legalAdvice.status, "closed")))
         .returning({ id: legalAdvice.id })
       if (!updated) throw new ActionError("Question introuvable ou déjà clôturée")
       await createAuditLog(
@@ -209,7 +211,7 @@ export async function closeLegalAdviceAction(id: number): Promise<ActionResult> 
           actorRole: me.role,
           action: "LEGAL_ADVICE_CLOSED",
           entityType: "legal_advice",
-          entityId: adviceId,
+          entityId: updated.id,
         },
         tx
       )

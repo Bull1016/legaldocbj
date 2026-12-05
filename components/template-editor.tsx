@@ -8,32 +8,29 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { HelpTooltip } from "@/components/help-tooltip"
+import {
+  TemplateFieldsTable,
+  fieldKeyError,
+  toFieldRows,
+  toTemplateFields,
+  type FieldRow,
+} from "@/components/template-fields-table"
+import { useHydrated } from "@/lib/use-hydrated"
+import { createCategoryAction } from "@/app/actions/categories"
 import { saveLegalTemplateAction } from "@/app/actions/content"
+import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
 import type { TemplateField } from "@/lib/db/schema"
-
-/** Une ligne par champ : `cle | Libellé | exemple (facultatif)`. */
-function parseFields(raw: string): TemplateField[] {
-  return raw
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [key = "", label = "", placeholder = ""] = line.split("|").map((p) => p.trim())
-      return { key, label: label || key, ...(placeholder ? { placeholder } : {}) }
-    })
-}
-
-function serializeFields(fields: TemplateField[]) {
-  return fields.map((f) => [f.key, f.label, f.placeholder].filter(Boolean).join(" | ")).join("\n")
-}
 
 export function TemplateEditor({
   template,
+  categories,
 }: {
+  categories: CategoryOption[]
   template?: {
-    id: number
+    id: string
     title: string
-    category: string
+    categoryId: number | null
     description: string | null
     fields: TemplateField[] | null
     content: string
@@ -44,28 +41,44 @@ export function TemplateEditor({
 }) {
   const router = useRouter()
   const [title, setTitle] = useState(template?.title ?? "")
-  const [category, setCategory] = useState(template?.category ?? "")
+  const [categoryId, setCategoryId] = useState<number | null>(template?.categoryId ?? null)
   const [description, setDescription] = useState(template?.description ?? "")
-  const [fieldsText, setFieldsText] = useState(serializeFields(template?.fields ?? []))
+  const [fieldRows, setFieldRows] = useState<FieldRow[]>(() => toFieldRows(template?.fields ?? []))
+  const [showFieldErrors, setShowFieldErrors] = useState(false)
   const [content, setContent] = useState(template?.content ?? "")
   const [isFree, setIsFree] = useState(template?.isFree ?? true)
-  const [price, setPrice] = useState(String(template?.price ?? 0))
+  const [price, setPrice] = useState(template?.price ? String(template.price) : "")
   const [published, setPublished] = useState(template?.published ?? true)
   const [saving, setSaving] = useState(false)
+  const hydrated = useHydrated()
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (categoryId === null) {
+      toast.error("La catégorie est obligatoire")
+      return
+    }
+    if (fieldRows.some((row) => fieldKeyError(row, fieldRows))) {
+      setShowFieldErrors(true)
+      toast.error("Corrigez les champs à remplir signalés en rouge")
+      return
+    }
+    const priceValue = isFree ? 0 : Number(price)
+    if (!isFree && (!Number.isInteger(priceValue) || priceValue < 1)) {
+      toast.error("Le prix est obligatoire pour un modèle payant")
+      return
+    }
     setSaving(true)
     try {
       const result = await saveLegalTemplateAction({
         id: template?.id,
         title,
-        category,
+        categoryId,
         description,
-        fields: parseFields(fieldsText),
+        fields: toTemplateFields(fieldRows),
         content,
         isFree,
-        price: Number.parseInt(price, 10) || 0,
+        price: priceValue,
         published,
       })
       if (!result.ok) {
@@ -83,7 +96,7 @@ export function TemplateEditor({
   }
 
   return (
-    <form onSubmit={onSubmit} className="max-w-3xl space-y-5">
+    <form onSubmit={onSubmit} className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="tpl-title">Titre</Label>
@@ -91,13 +104,13 @@ export function TemplateEditor({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="tpl-category">Catégorie</Label>
-          <Input
+          <CategoryCombobox
             id="tpl-category"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            categories={categories}
+            value={categoryId}
+            onValueChange={setCategoryId}
+            onCreate={(name) => createCategoryAction({ domain: "legal_template", name })}
             placeholder="Statuts, Contrats, Procès-verbaux…"
-            required
-            maxLength={100}
           />
         </div>
       </div>
@@ -105,28 +118,33 @@ export function TemplateEditor({
         <Label htmlFor="tpl-description">Description</Label>
         <Textarea id="tpl-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={1000} />
       </div>
+      <section className="space-y-2" aria-labelledby="tpl-fields-title">
+        <div className="flex items-center gap-1.5">
+          <h2 id="tpl-fields-title" className="text-sm font-medium">
+            Champs à remplir
+          </h2>
+          <HelpTooltip field="Champs à remplir">
+            Informations demandées à l&apos;utilisateur avant de générer le document. La <strong>clé</strong> (lettres,
+            chiffres, _) s&apos;écrit <code>{"{{clé}}"}</code> dans le texte ; le <strong>libellé</strong> est affiché
+            au-dessus de la case ; l&apos;<strong>exemple</strong> apparaît en grisé dans la case.
+          </HelpTooltip>
+        </div>
+        <TemplateFieldsTable rows={fieldRows} onChange={setFieldRows} showErrors={showFieldErrors} />
+      </section>
       <div className="space-y-1.5">
-        <Label htmlFor="tpl-fields">Champs à remplir</Label>
-        <Textarea
-          id="tpl-fields"
-          value={fieldsText}
-          onChange={(e) => setFieldsText(e.target.value)}
-          rows={5}
-          className="font-mono text-xs"
-          placeholder={"companyName | Dénomination sociale | Ex : AFRIQUE TECH SARL\nmanagerName | Nom du gérant"}
-        />
-        <p className="text-xs text-muted-foreground">
-          Une ligne par champ : <code>clé | libellé | exemple</code>. Dans le texte, écrivez <code>{"{{clé}}"}</code> ;{" "}
-          <code>{"{{date}}"}</code> est remplacé par la date du jour.
-        </p>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="tpl-content">Texte du modèle</Label>
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="tpl-content">Texte du modèle</Label>
+          <HelpTooltip field="Texte du modèle">
+            Texte du document généré. Insérez une valeur saisie avec <code>{"{{clé}}"}</code> (par exemple{" "}
+            <code>{"{{companyName}}"}</code>) ; une clé absente du tableau des champs reste affichée telle quelle.{" "}
+            <code>{"{{date}}"}</code> est remplacé par la date du jour.
+          </HelpTooltip>
+        </div>
         <Textarea
           id="tpl-content"
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          rows={16}
+          rows={20}
           className="font-mono text-xs"
           required
         />
@@ -145,10 +163,20 @@ export function TemplateEditor({
       {!isFree && (
         <div className="max-w-xs space-y-1.5">
           <Label htmlFor="tpl-price">Prix indicatif (XOF)</Label>
-          <Input id="tpl-price" type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} />
+          <Input
+            id="tpl-price"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={10_000_000}
+            step={1}
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            required
+          />
         </div>
       )}
-      <Button type="submit" disabled={saving}>
+      <Button type="submit" disabled={saving || !hydrated}>
         {saving ? "Enregistrement…" : "Enregistrer le modèle"}
       </Button>
     </form>

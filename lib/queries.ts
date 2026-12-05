@@ -37,7 +37,8 @@ export async function getMyRequests() {
   const user = await requireUser()
   return db
     .select({
-      id: request.id,
+      // `id` des listes = UUID public (liens) ; l'id interne ne sort pas du serveur.
+      id: request.publicId,
       reference: request.reference,
       status: request.status,
       createdAt: request.createdAt,
@@ -51,14 +52,15 @@ export async function getMyRequests() {
 }
 
 // Detailed view of one of the current user's requests.
-export async function getMyRequestDetail(id: number) {
+export async function getMyRequestDetail(publicId: string) {
   const user = await requireUser()
   const [req] = await db
     .select()
     .from(request)
-    .where(and(eq(request.id, id), eq(request.userId, user.id)))
+    .where(and(eq(request.publicId, publicId), eq(request.userId, user.id)))
     .limit(1)
   if (!req) return null
+  const id = req.id
 
   const [[docType], values, events, fields] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
@@ -79,7 +81,8 @@ export async function getMyLegalAdvice() {
   const user = await requireUser()
   return db
     .select({
-      id: legalAdvice.id,
+      // `id` des listes = UUID public (liens) ; l'id interne ne sort pas du serveur.
+      id: legalAdvice.publicId,
       subject: legalAdvice.subject,
       category: legalAdvice.category,
       status: legalAdvice.status,
@@ -91,12 +94,12 @@ export async function getMyLegalAdvice() {
     .orderBy(desc(legalAdvice.createdAt))
 }
 
-export async function getMyLegalAdviceDetail(id: number) {
+export async function getMyLegalAdviceDetail(publicId: string) {
   const user = await requireUser()
   const [row] = await db
     .select()
     .from(legalAdvice)
-    .where(and(eq(legalAdvice.id, id), eq(legalAdvice.userId, user.id)))
+    .where(and(eq(legalAdvice.publicId, publicId), eq(legalAdvice.userId, user.id)))
     .limit(1)
   return row ?? null
 }

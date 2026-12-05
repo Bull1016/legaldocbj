@@ -19,7 +19,7 @@ export function LegalAdviceControls({
   currentResponse,
   assignees,
 }: {
-  adviceId: number
+  adviceId: string
   status: string
   assignedAgentId: string | null
   currentResponse: string | null

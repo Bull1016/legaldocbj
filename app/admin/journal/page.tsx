@@ -61,7 +61,6 @@ export default async function AuditLogPage({
                 <TableHead className="pl-6">Date</TableHead>
                 <TableHead>Auteur</TableHead>
                 <TableHead>Action</TableHead>
-                <TableHead>Cible</TableHead>
                 <TableHead>Détails</TableHead>
                 <TableHead className="pr-6">IP</TableHead>
               </TableRow>
@@ -79,10 +78,6 @@ export default async function AuditLogPage({
                     </span>
                   </TableCell>
                   <TableCell className="text-sm">{auditActionLabel(row.action)}</TableCell>
-                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                    {row.entityType}
-                    {row.entityId ? ` #${row.entityId}` : ""}
-                  </TableCell>
                   <TableCell className="max-w-md">
                     <code className="block truncate text-xs text-muted-foreground" title={formatDetails(row.details)}>
                       {formatDetails(row.details)}
