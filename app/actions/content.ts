@@ -34,6 +34,9 @@ const templateSchema = z
     published: z.boolean(),
   })
   .superRefine((t, ctx) => {
+    if (!t.isFree && t.price < 1) {
+      ctx.addIssue({ code: "custom", message: "Le prix est obligatoire pour un modèle payant" })
+    }
     const keys = new Set<string>()
     for (const f of t.fields) {
       if (keys.has(f.key)) ctx.addIssue({ code: "custom", message: `La clé « ${f.key} » est utilisée deux fois` })
@@ -92,6 +95,77 @@ export async function saveLegalTemplateAction(raw: TemplateInput): Promise<Actio
     revalidatePath("/modeles-juridiques")
     revalidatePath("/admin/modeles")
     return { id }
+  })
+}
+
+const templateIdSchema = z.number({ error: "Identifiant invalide" }).int().positive("Identifiant invalide")
+const TEMPLATE_PRICE_MAX = 10_000_000
+
+async function updateTemplateFlags(
+  id: number,
+  changes: { published?: boolean; isFree?: boolean; price?: number },
+  me: Awaited<ReturnType<typeof requireAdmin>>
+) {
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ published: legalTemplate.published, isFree: legalTemplate.isFree, price: legalTemplate.price })
+      .from(legalTemplate)
+      .where(eq(legalTemplate.id, id))
+      .limit(1)
+    if (!current) throw new ActionError("Modèle introuvable")
+
+    await tx.update(legalTemplate).set({ ...changes, updatedAt: new Date() }).where(eq(legalTemplate.id, id))
+    await createAuditLog(
+      {
+        actorId: me.id,
+        actorName: me.name,
+        actorRole: me.role,
+        action: "LEGAL_TEMPLATE_SAVED",
+        entityType: "legal_template",
+        entityId: id,
+        details: { before: current, after: { ...current, ...changes } },
+      },
+      tx
+    )
+  })
+  revalidatePath("/modeles-juridiques")
+  revalidatePath("/admin/modeles")
+}
+
+/** Publie ou dépublie un modèle (interrupteur « État » de la liste). */
+export async function setTemplatePublishedAction(id: number, published: boolean): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = z.object({ id: templateIdSchema, published: z.boolean({ error: "État invalide" }) }).parse({ id, published })
+    await updateTemplateFlags(input.id, { published: input.published }, me)
+    return undefined
+  })
+}
+
+const templateAccessSchema = z.discriminatedUnion("isFree", [
+  z.object({ id: templateIdSchema, isFree: z.literal(true) }),
+  z.object({
+    id: templateIdSchema,
+    isFree: z.literal(false),
+    price: z
+      .number({ error: "Le prix est obligatoire pour un modèle payant" })
+      .int("Le prix doit être un nombre entier (XOF)")
+      .min(1, "Le prix est obligatoire pour un modèle payant")
+      .max(TEMPLATE_PRICE_MAX, "Prix trop élevé"),
+  }),
+])
+
+/** Passe un modèle en gratuit, ou en payant (réservé aux abonnés) avec un prix obligatoire. */
+export async function setTemplateAccessAction(raw: z.input<typeof templateAccessSchema>): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = templateAccessSchema.parse(raw)
+    await updateTemplateFlags(
+      input.id,
+      input.isFree ? { isFree: true, price: 0 } : { isFree: false, price: input.price },
+      me
+    )
+    return undefined
   })
 }
 

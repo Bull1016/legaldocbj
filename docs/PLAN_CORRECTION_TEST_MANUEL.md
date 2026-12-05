@@ -65,7 +65,9 @@ Les points sont regroupés en lots livrables séparément (une PR par lot vers `
 
 ---
 
-## Lot 4 — Back-office : modèles d'actes (#10, #11, #12, #13, #14)
+## Lot 4 — Back-office : modèles d'actes (#10, #11, #12, #13, #14) — ✅ fait (2026-12-05)
+
+> Bilan #10 : en dehors de `article-editor.tsx` (lot 5), aucun autre formulaire du back-office n'est bridé en largeur (seules restent des limites voulues : cellules du journal, boîtes de dialogue, champ prix). Le prix est aussi obligatoire dans le formulaire du modèle quand il est payant (contrôle client + `superRefine` serveur). Focus de la nouvelle ligne : ref posé au montage plutôt qu'un `useEffect` (règle ESLint React 19).
 
 - **#10** Supprimer `max-w-3xl` du formulaire ; disposition sur toute la largeur (grille 2 colonnes : métadonnées / champs, texte du modèle en pleine largeur). **Même problème sur** `components/article-editor.tsx` (`max-w-3xl`) → corrigé dans le lot 5. Passer en revue les autres formulaires du back-office (`company-manager`, conseils, demandes) et lister ceux qui sont concernés.
 - **#11** Catégorie → `CategoryCombobox` (domaine « modèles »).
