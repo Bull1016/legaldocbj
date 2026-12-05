@@ -1,19 +1,25 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import { signIn, signOut, waitForHydration } from "./helpers"
 
 // Observations du test manuel, lot 0.
 
+/** Ouvre le menu du compte. Sur un serveur de dev encore froid, un clic avant l'hydratation est perdu : on réessaie. */
+async function openAccountMenu(page: Page, expectedItem: string) {
+  await expect(async () => {
+    await page.getByRole("button", { name: "Menu du compte" }).click()
+    await expect(page.getByRole("menuitem", { name: expectedItem })).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+}
+
 test("le menu du compte s'ouvre (back-office et espace client)", async ({ page }) => {
   await signIn(page, "admin", "/admin")
   await waitForHydration(page)
-  await page.getByRole("button", { name: "Menu du compte" }).click()
-  await expect(page.getByRole("menuitem", { name: "Sécurité du compte" })).toBeVisible()
+  await openAccountMenu(page, "Sécurité du compte")
 
   await signOut(page)
   await signIn(page, "client", "/dashboard")
   await waitForHydration(page)
-  await page.getByRole("button", { name: "Menu du compte" }).click()
-  await expect(page.getByRole("menuitem", { name: "Se déconnecter" })).toBeVisible()
+  await openAccountMenu(page, "Se déconnecter")
 })
 
 test("une démarche créée apparaît dans la liste sans recharger la page", async ({ page }) => {
@@ -23,7 +29,8 @@ test("une démarche créée apparaît dans la liste sans recharger la page", asy
   await page.getByRole("button", { name: "Nouvelle démarche" }).click()
   await page.getByLabel("Nom de la démarche").fill(name)
   await page.getByRole("button", { name: "Sauvegarder" }).click()
-  await expect(page.getByRole("cell", { name: new RegExp(name) })).toBeVisible()
+  // Le nom apparaît aussi dans les libellés de l'interrupteur et du menu d'actions : on cible le texte exact.
+  await expect(page.getByText(name, { exact: true })).toBeVisible()
 })
 
 test("le journal d'audit se filtre sans bouton", async ({ page }) => {

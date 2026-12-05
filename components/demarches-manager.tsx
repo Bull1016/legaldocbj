@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Plus, Edit2, Sliders, Save, X, FileText, Check, AlertCircle } from "lucide-react"
+import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -18,9 +18,12 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table"
-import { adminCreateDocumentType, adminUpdateDocumentType } from "@/app/actions/admin"
+import { adminCreateDocumentType, adminSetDocumentTypeActive, adminUpdateDocumentType } from "@/app/actions/admin"
 import { createCategoryAction } from "@/app/actions/categories"
 import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
+import { RowActionsMenu } from "@/components/row-actions-menu"
+import { StatusSwitch } from "@/components/status-switch"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { formatPrice } from "@/lib/status"
 import Link from "next/link"
 
@@ -79,6 +82,8 @@ export function DemarchesManager({
     setPriceXOF(item.price.toString())
     setActive(item.active)
     setFormOpen(true)
+    // Le formulaire s'ouvre en haut de page : on y ramène l'utilisateur.
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   function closeForm() {
@@ -322,36 +327,36 @@ export function DemarchesManager({
                     )}
                   </TableCell>
                   <TableCell>
-                    {item.active ? (
-                      <span className="text-xs font-semibold px-2 py-0.5 bg-success/10 text-success rounded border border-success/30">
-                        Active
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold px-2 py-0.5 bg-muted text-muted-foreground rounded border border-border">
-                        Inactive
-                      </span>
-                    )}
+                    <StatusSwitch
+                      checked={item.active}
+                      label={`Démarche « ${item.name} » active`}
+                      onLabel="Active"
+                      offLabel="Inactive"
+                      confirmTitle={(next) => (next ? "Activer cette démarche ?" : "Désactiver cette démarche ?")}
+                      confirmDescription={(next) =>
+                        next ? (
+                          <>« {item.name} » sera de nouveau proposée dans le catalogue et pourra recevoir des demandes.</>
+                        ) : (
+                          <>
+                            « {item.name} » disparaîtra du catalogue et ne pourra plus recevoir de nouvelles demandes.
+                            Les demandes déjà créées ne sont pas modifiées.
+                          </>
+                        )
+                      }
+                      confirmLabel={(next) => (next ? "Activer" : "Désactiver")}
+                      successMessage={(next) => (next ? "Démarche activée" : "Démarche désactivée")}
+                      onConfirm={(next) => adminSetDocumentTypeActive(item.id, next)}
+                    />
                   </TableCell>
                   <TableCell className="pr-6 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => openEdit(item)}
-                        className="gap-1.5 h-8 text-xs"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" /> Modifier
-                      </Button>
-                      <Button
-                        nativeButton={false}
-                        render={<Link href={`/admin/demarches/${item.id}/champs`} />}
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 h-8 text-xs"
-                      >
-                        <Sliders className="h-3.5 w-3.5" aria-hidden="true" /> Configurer les champs
-                      </Button>
-                    </div>
+                    <RowActionsMenu label={`Actions pour « ${item.name} »`}>
+                      <DropdownMenuItem onClick={() => openEdit(item)}>
+                        <Edit2 className="mr-2 h-4 w-4" aria-hidden="true" /> Modifier
+                      </DropdownMenuItem>
+                      <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/champs`} />}>
+                        <Sliders className="mr-2 h-4 w-4" aria-hidden="true" /> Configurer les champs
+                      </DropdownMenuItem>
+                    </RowActionsMenu>
                   </TableCell>
                 </TableRow>
               ))}

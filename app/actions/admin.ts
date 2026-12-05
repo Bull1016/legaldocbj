@@ -353,6 +353,51 @@ export async function adminUpdateDocumentType(id: number, rawInput: DocumentType
   })
 }
 
+const setDocumentTypeActiveSchema = z.object({ id: idSchema, active: z.boolean({ error: "Statut invalide" }) })
+
+/** Active ou désactive une démarche (interrupteur de la liste, après confirmation). */
+export async function adminSetDocumentTypeActive(id: number, active: boolean): Promise<ActionResult> {
+  return runAction(async () => {
+    const me = await requireAdmin()
+    const input = setDocumentTypeActiveSchema.parse({ id, active })
+
+    const slug = await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select({ slug: documentType.slug, active: documentType.active })
+        .from(documentType)
+        .where(eq(documentType.id, input.id))
+        .limit(1)
+      if (!current) throw new ActionError("Démarche introuvable")
+      if (current.active === input.active) return current.slug
+
+      await tx
+        .update(documentType)
+        .set({ active: input.active, updatedAt: new Date() })
+        .where(eq(documentType.id, input.id))
+
+      await createAuditLog(
+        {
+          actorId: me.id,
+          actorName: me.name,
+          actorRole: me.role,
+          action: "DOCUMENT_TYPE_UPDATED",
+          entityType: "document_type",
+          entityId: input.id,
+          details: { before: { active: current.active }, after: { active: input.active } },
+        },
+        tx
+      )
+      return current.slug
+    })
+
+    revalidatePath("/admin/demarches")
+    revalidatePath(`/services/${slug}`)
+    revalidatePath("/dashboard/nouvelle-demande")
+    revalidatePath("/")
+    return undefined
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Champs d'une démarche
 // ---------------------------------------------------------------------------

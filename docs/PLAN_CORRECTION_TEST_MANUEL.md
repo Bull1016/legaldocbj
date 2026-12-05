@@ -55,7 +55,7 @@ Les points sont regroupés en lots livrables séparément (une PR par lot vers `
 
 ---
 
-## Lot 3 — Back-office : démarches (#3, #6, #8, #9)
+## Lot 3 — Back-office : démarches (#3, #6, #8, #9) — ✅ fait (2026-12-05)
 
 - **#3** Colonne Actions : remplacer les deux boutons par `RowActionsMenu` (Modifier, Configurer les champs).
 - **#4** Champ Catégorie du formulaire → `CategoryCombobox`.
