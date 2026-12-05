@@ -64,7 +64,7 @@
     "shadcn": "^4.23.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "5.7.3",
+    "typescript": "6.0.3",
     "vitest": "^4.1.12"
   },
   "packageManager": "pnpm@11.1.0"
