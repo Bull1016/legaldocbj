@@ -1,16 +1,16 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useState } from "react"
-import { Search } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { useEffect, useRef, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { auditActionLabel } from "@/lib/audit-labels"
 
 const ALL = "__all__"
+const SEARCH_DELAY_MS = 300
 
+/** Filtres du journal d'audit : appliqués automatiquement (action immédiate, recherche après une pause de saisie). */
 export function AuditFilters({
   actions,
   currentAction,
@@ -23,22 +23,49 @@ export function AuditFilters({
   const router = useRouter()
   const [action, setAction] = useState(currentAction || ALL)
   const [search, setSearch] = useState(currentSearch ?? "")
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const items = [{ value: ALL, label: "Toutes les actions" }, ...actions.map((a) => ({ value: a, label: auditActionLabel(a) }))]
 
-  function apply(e: React.FormEvent) {
-    e.preventDefault()
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current)
+  }, [])
+
+  // Retour à la page 1 à chaque changement de filtre (le paramètre `page` n'est pas repris).
+  function apply(nextAction: string, nextSearch: string) {
+    if (timer.current) clearTimeout(timer.current)
     const query = new URLSearchParams()
-    if (action !== ALL) query.set("action", action)
-    if (search.trim()) query.set("q", search.trim())
+    if (nextAction !== ALL) query.set("action", nextAction)
+    if (nextSearch.trim()) query.set("q", nextSearch.trim())
     const qs = query.toString()
-    router.push(qs ? `/admin/journal?${qs}` : "/admin/journal")
+    router.replace(qs ? `/admin/journal?${qs}` : "/admin/journal", { scroll: false })
+  }
+
+  function onSearchChange(value: string) {
+    setSearch(value)
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => apply(action, value), SEARCH_DELAY_MS)
   }
 
   return (
-    <form onSubmit={apply} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+    <form
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault()
+        apply(action, search)
+      }}
+      className="flex flex-col gap-3 sm:flex-row sm:items-end"
+    >
       <div className="flex flex-col gap-1.5 sm:w-64">
         <Label htmlFor="audit-action">Action</Label>
-        <Select items={items} value={action} onValueChange={(v) => v && setAction(v)}>
+        <Select
+          items={items}
+          value={action}
+          onValueChange={(v) => {
+            if (!v) return
+            setAction(v)
+            apply(v, search)
+          }}
+        >
           <SelectTrigger id="audit-action" className="w-full">
             <SelectValue />
           </SelectTrigger>
@@ -55,15 +82,13 @@ export function AuditFilters({
         <Label htmlFor="audit-search">Recherche</Label>
         <Input
           id="audit-search"
+          type="search"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Auteur, identifiant, IP, détail…"
           maxLength={100}
         />
       </div>
-      <Button type="submit" className="gap-1.5">
-        <Search className="h-4 w-4" aria-hidden="true" /> Filtrer
-      </Button>
     </form>
   )
 }

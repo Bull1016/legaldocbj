@@ -33,9 +33,10 @@ type DocTypeItem = {
   fieldCount: number
 }
 
-export function DemarchesManager({ initialDemarches }: { initialDemarches: DocTypeItem[] }) {
+// La liste vient des props (pas d'état local) : router.refresh() après une écriture
+// renvoie la liste à jour depuis le serveur.
+export function DemarchesManager({ demarches }: { demarches: DocTypeItem[] }) {
   const router = useRouter()
-  const [demarches, setDemarches] = useState<DocTypeItem[]>(initialDemarches)
 
   // Form States
   const [formOpen, setFormOpen] = useState(false)

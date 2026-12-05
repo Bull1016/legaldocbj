@@ -8,5 +8,5 @@ export default async function AdminDemarchesPage() {
   await getAdminPageUser()
   const demarches = await adminGetDocumentTypes()
 
-  return <DemarchesManager initialDemarches={demarches} />
+  return <DemarchesManager demarches={demarches} />
 }
