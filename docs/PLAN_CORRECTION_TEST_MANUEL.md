@@ -18,7 +18,7 @@ Les points sont regroupés en lots livrables séparément (une PR par lot vers `
 
 ---
 
-## Lot 1 — Composants réutilisables (prérequis des lots 2 à 4)
+## Lot 1 — Composants réutilisables (prérequis des lots 2 à 4) — ✅ fait (2026-12-05)
 
 1. **`HelpTooltip`** (#8, #12) — icône `?` (`CircleHelp`, `aria-label`) qui affiche un texte au survol **et** au focus clavier / tap mobile. Base UI fournit `Tooltip` : l'ajouter via `shadcn add tooltip` (variante base-nova). Usage : `<Label>Ordre de tri <HelpTooltip>…</HelpTooltip></Label>`.
 2. **`ConfirmDialog`** — boîte de confirmation générique (titre, description, contenu optionnel, bouton confirmer/annuler, état de chargement), sur `components/ui/dialog.tsx`. Utilisée par #6, #14, #16, #17.
