@@ -29,7 +29,16 @@ function BackupCodes({ codes }: { codes: string[] }) {
   )
 }
 
-export function TwoFactorSettings({ enabled, canDisable }: { enabled: boolean; canDisable: boolean }) {
+export function TwoFactorSettings({
+  enabled,
+  canDisable,
+  redirectAfterEnable,
+}: {
+  enabled: boolean
+  canDisable: boolean
+  /** Page vers laquelle rediriger une fois l'activation confirmée (ex. back-office pour le personnel). */
+  redirectAfterEnable?: string
+}) {
   const router = useRouter()
   const [password, setPassword] = useState("")
   const [code, setCode] = useState("")
@@ -63,6 +72,10 @@ export function TwoFactorSettings({ enabled, canDisable }: { enabled: boolean; c
       return
     }
     toast.success("Vérification en deux étapes activée")
+    if (redirectAfterEnable) {
+      router.replace(redirectAfterEnable)
+      return
+    }
     router.refresh()
   }
 

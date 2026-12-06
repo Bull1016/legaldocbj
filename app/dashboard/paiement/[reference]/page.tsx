@@ -40,15 +40,18 @@ export default async function PaymentCheckoutPage({
   }
 
   let label = "Abonnement LegalDoc BJ"
+  let destination = "/dashboard/abonnement"
   if (payRecord.requestId) {
     const [row] = await db
-      .select({ name: documentType.name, reference: request.reference })
+      .select({ name: documentType.name, reference: request.reference, publicId: request.publicId })
       .from(request)
       .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
       .where(eq(request.id, payRecord.requestId))
-    if (row) label = `${row.name} (${row.reference})`
+    if (row) {
+      label = `${row.name} (${row.reference})`
+      destination = `/dashboard/demandes/${row.publicId}`
+    }
   }
-  const destination = payRecord.requestId ? `/dashboard/demandes/${payRecord.requestId}` : "/dashboard/abonnement"
 
   async function handleSimulateSuccess() {
     "use server"
@@ -65,7 +68,7 @@ export default async function PaymentCheckoutPage({
       transactionId: `SIM-${crypto.randomUUID()}`,
       mode: "MTN Mobile Money Sandbox",
     })
-    redirect(currentPay.requestId ? `/dashboard/demandes/${currentPay.requestId}` : "/dashboard/abonnement")
+    redirect(destination)
   }
 
   return (

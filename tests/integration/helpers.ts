@@ -15,7 +15,7 @@ export async function resetDatabase() {
   await db.execute(sql`
     TRUNCATE "audit_log", "payment", "request_event", "request_value", "request", "document_field",
       "document_type", "obligation", "subscription", "company", "legal_advice", "legal_template",
-      "resource_article", "rateLimit", "twoFactor", "session", "account", "verification", "user"
+      "resource_article", "category", "rateLimit", "twoFactor", "session", "account", "verification", "user"
     RESTART IDENTITY CASCADE
   `)
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import { ArrowLeft, Calendar, Tag } from "lucide-react"
 import { db } from "@/lib/db"
 import { resourceArticle } from "@/lib/db/schema"
@@ -15,7 +15,14 @@ async function getArticle(slug: string) {
   const [article] = await db
     .select()
     .from(resourceArticle)
-    .where(and(eq(resourceArticle.slug, slug), eq(resourceArticle.published, true), eq(resourceArticle.country, "BJ")))
+    .where(
+      and(
+        eq(resourceArticle.slug, slug),
+        eq(resourceArticle.published, true),
+        eq(resourceArticle.country, "BJ"),
+        isNull(resourceArticle.archivedAt)
+      )
+    )
     .limit(1)
   return article ?? null
 }

@@ -1,10 +1,11 @@
 import { get } from "@vercel/blob"
-import { and, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { auditLog, request, requestValue } from "@/lib/db/schema"
 import { getSessionUser } from "@/lib/session"
 import { isAllowedUploadType } from "@/lib/uploads"
+import { parsePublicId } from "@/lib/public-id"
 
 export async function GET(
   incomingRequest: Request,
@@ -16,9 +17,10 @@ export async function GET(
   }
 
   const { id } = await params
-  const valueId = Number(id)
-  if (!Number.isInteger(valueId)) {
-    return NextResponse.json({ error: "Document invalide" }, { status: 400 })
+  // Identifiant public (UUID) ; un ancien lien numérique ou malformé renvoie 404.
+  const publicId = parsePublicId(id)
+  if (!publicId) {
+    return new NextResponse("Document introuvable", { status: 404 })
   }
 
   const [document] = await db
@@ -31,7 +33,7 @@ export async function GET(
     })
     .from(requestValue)
     .innerJoin(request, eq(request.id, requestValue.requestId))
-    .where(and(eq(requestValue.id, valueId), eq(requestValue.requestId, request.id)))
+    .where(eq(requestValue.publicId, publicId))
     .limit(1)
 
   const canAccess = document && (

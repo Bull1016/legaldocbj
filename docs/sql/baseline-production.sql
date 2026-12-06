@@ -9,7 +9,7 @@
 --   1. complète le schéma jusqu'à l'état exact de la migration 0001 ;
 --   2. enregistre 0000 et 0001 comme appliquées dans drizzle.__drizzle_migrations
 --      (même format que le migrateur Drizzle : hash SHA-256 du fichier, horodatage du journal).
--- Ensuite, `pnpm db:migrate` applique 0002 puis 0003.
+-- Ensuite, `pnpm db:migrate` applique les migrations suivantes (0002 et au-delà).
 --
 -- Idempotent et transactionnel : en cas d'erreur, rien n'est appliqué.
 -- Usage : psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f docs/sql/baseline-production.sql

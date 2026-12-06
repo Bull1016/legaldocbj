@@ -40,7 +40,8 @@ async function safeSend(to: string, subject: string, html: string) {
 export async function notifyRequestStatusChanged(input: {
   to: string
   name: string
-  requestId: number
+  /** UUID public de la demande (lien de l'e-mail). */
+  requestPublicId: string
   reference: string
   documentTypeName: string
   status: RequestStatus
@@ -59,7 +60,7 @@ export async function notifyRequestStatusChanged(input: {
       `<p>Bonjour ${escapeHtml(input.name)},</p><p>${escapeHtml(intro)}</p>${
         input.message ? `<p><strong>Message de l'agent :</strong></p>${paragraphs(input.message)}` : ""
       }`,
-      { href: appUrl(`/dashboard/demandes/${input.requestId}`), label: "Voir ma demande" }
+      { href: appUrl(`/dashboard/demandes/${input.requestPublicId}`), label: "Voir ma demande" }
     )
   )
 }
@@ -76,14 +77,14 @@ export async function notifyPaymentConfirmed(input: { to: string; reference: str
   )
 }
 
-export async function notifyLegalAdviceAnswered(input: { to: string; name: string; adviceId: number; subject: string }) {
+export async function notifyLegalAdviceAnswered(input: { to: string; name: string; advicePublicId: string; subject: string }) {
   await safeSend(
     input.to,
     `Réponse à votre question : ${input.subject}`,
     layout(
       "Un juriste vous a répondu",
       `<p>Bonjour ${escapeHtml(input.name)},</p><p>Votre question « ${escapeHtml(input.subject)} » a reçu une réponse.</p>`,
-      { href: appUrl(`/dashboard/conseils/${input.adviceId}`), label: "Lire la réponse" }
+      { href: appUrl(`/dashboard/conseils/${input.advicePublicId}`), label: "Lire la réponse" }
     )
   )
 }

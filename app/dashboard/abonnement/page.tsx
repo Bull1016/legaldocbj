@@ -66,7 +66,7 @@ export default async function MySubscriptionPage() {
 
           {plan?.price ? (
             <SubscriptionActions
-              subscriptionId={current.id}
+              subscriptionId={current.publicId}
               planId={current.plan}
               status={current.status}
               canceled={Boolean(current.canceledAt)}

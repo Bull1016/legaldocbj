@@ -10,6 +10,7 @@ import {
   check,
   jsonb,
   bigint,
+  uuid,
 } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
@@ -105,15 +106,39 @@ export const twoFactor = pgTable(
 // Application tables
 // ---------------------------------------------------------------------------
 
+// Catégories gérées en base (démarches, modèles d'actes, articles), une liste par domaine.
+// Domaines autorisés : voir CATEGORY_DOMAINS dans lib/categories.ts (à garder synchronisé avec le CHECK).
+// Le nom est aussi recopié dans la colonne texte `category` des contenus (lecture publique).
+export const contentCategory = pgTable(
+  "category",
+  {
+    id: serial("id").primaryKey(),
+    domain: text("domain").notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("category_domain_name_unique").on(table.domain, sql`lower(${table.name})`),
+    check(
+      "category_domain_check",
+      sql`${table.domain} in ('document_type', 'legal_template', 'resource_article')`
+    ),
+  ]
+)
+
 // A document type = a "démarche" the platform offers (e.g. Casier judiciaire, Création SARL...).
 export const documentType = pgTable(
   "document_type",
   {
   id: serial("id").primaryKey(),
+  // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+  publicId: uuid("publicId").notNull().defaultRandom().unique(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   description: text("description"),
   category: text("category"),
+  categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
   price: integer("price").notNull().default(0), // in XOF
   active: boolean("active").notNull().default(true),
   country: text("country").notNull().default("BJ"),
@@ -162,6 +187,8 @@ export const request = pgTable(
   "request",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     reference: text("reference").notNull().unique(),
     userId: text("userId")
       .notNull()
@@ -197,6 +224,8 @@ export const requestValue = pgTable(
   "request_value",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     requestId: integer("requestId")
       .notNull()
       .references(() => request.id, { onDelete: "cascade" }),
@@ -232,6 +261,8 @@ export const company = pgTable(
   "company",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     userId: text("userId")
       .notNull()
       .references(() => user.id),
@@ -313,8 +344,11 @@ export const legalTemplate = pgTable(
   "legal_template",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     title: text("title").notNull(),
     category: text("category").notNull(), // "Statuts", "Contrats", "Procès-verbaux", "Conformité"
+    categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
     description: text("description"),
     fields: jsonb("fields").$type<TemplateField[]>(), // champs à remplir ; {{key}} dans content
     content: text("content").notNull(), // texte brut avec marqueurs {{key}} et {{date}}
@@ -332,6 +366,8 @@ export const legalAdvice = pgTable(
   "legal_advice",
   {
   id: serial("id").primaryKey(),
+  // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+  publicId: uuid("publicId").notNull().defaultRandom().unique(),
   userId: text("userId")
     .notNull()
     .references(() => user.id),
@@ -358,6 +394,8 @@ export const obligation = pgTable(
   "obligation",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     companyId: integer("companyId")
       .notNull()
       .references(() => company.id, { onDelete: "cascade" }),
@@ -383,6 +421,8 @@ export const subscription = pgTable(
   "subscription",
   {
     id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
     companyId: integer("companyId")
       .notNull()
       .references(() => company.id, { onDelete: "cascade" }),
@@ -412,13 +452,18 @@ export const subscription = pgTable(
 // Resources & Blog articles
 export const resourceArticle = pgTable("resource_article", {
   id: serial("id").primaryKey(),
+  // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+  publicId: uuid("publicId").notNull().defaultRandom().unique(),
   title: text("title").notNull(),
   slug: text("slug").notNull().unique(),
   category: text("category").notNull(), // "Guides", "Droit des Sociétés", "Fiscalité", "OHADA"
+  categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
   summary: text("summary"),
   content: text("content").notNull(),
   country: text("country").notNull().default("BJ"),
   published: boolean("published").notNull().default(true),
+  // Suppression = archivage : l'article sort des listes et de /ressources mais reste en base (récupérable).
+  archivedAt: timestamp("archivedAt"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 })
