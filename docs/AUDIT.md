@@ -542,6 +542,8 @@ Résultat : schéma identique (297 éléments) à une base construite par les qu
 
 **Ordre conseillé** : variables Vercel → rattrapage + migrations sur `main` → fusion de la PR (déploiement) → vérification de l'admin (e-mail vérifié, activation 2FA) → déclaration du webhook FedaPay.
 
+**Mise à jour du 07/12/2026 — base remise à zéro, migrations regroupées** : la base de production (`main`) a été vidée (sauvegarde : branche Neon `backup/pre-migration-2026-12-07`) et les migrations 0000 à 0006 remplacées par une migration unique `drizzle/0000_init.sql`, sans contrainte `NOT VALID`. La procédure de rattrapage ci-dessus et les scripts `docs/sql/baseline-production.sql`, `validate-phase1-constraints.sql`, `validate-categories-constraints.sql` sont obsolètes et ont été supprimés. Base repeuplée par `pnpm admin:create` puis `pnpm db:seed`. Toute autre base (branches `preview/*`, bases locales) construite avec les anciennes migrations doit être recréée.
+
 ## 17. Guide de prise en main
 
 ### Prérequis
