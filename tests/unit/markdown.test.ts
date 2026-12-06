@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { cleanEditorMarkdown, isAllowedLink } from "@/lib/markdown"
+import { Markdown, MarkdownManager } from "@tiptap/markdown"
+import { articleStarterKit } from "@/lib/markdown-extensions"
 
 describe("isAllowedLink", () => {
   it("accepte le web, l'e-mail et les chemins internes", () => {
@@ -31,5 +33,30 @@ describe("cleanEditorMarkdown", () => {
 
   it("renvoie une chaîne vide pour un éditeur vide", () => {
     expect(cleanEditorMarkdown("&nbsp;\n\n&nbsp;")).toBe("")
+  })
+})
+
+describe("éditeur d'articles : lecture puis réécriture du Markdown", () => {
+  // Mêmes extensions que components/markdown-editor.tsx (hors Placeholder, sans effet sur le Markdown).
+  const manager = new MarkdownManager({ extensions: [articleStarterKit, Markdown] })
+  const roundTrip = (markdown: string) => cleanEditorMarkdown(manager.serialize(manager.parse(markdown)))
+
+  it("conserve le code en ligne", () => {
+    expect(roundTrip("Lancez `pnpm install` puis continuez.")).toBe("Lancez `pnpm install` puis continuez.")
+  })
+
+  it("conserve un bloc de code délimité et son langage", () => {
+    const markdown = "Exemple :\n\n```bash\npnpm db:migrate\nexit 0\n```"
+    expect(roundTrip(markdown)).toBe(markdown)
+  })
+
+  it("conserve titres, mise en forme, listes, citation et liens", () => {
+    const markdown = [
+      "## Titre",
+      "Du **gras**, de l'*italique* et un [lien](https://example.com).",
+      "- un\n- deux",
+      "> citation",
+    ].join("\n\n")
+    expect(roundTrip(markdown)).toBe(markdown)
   })
 })

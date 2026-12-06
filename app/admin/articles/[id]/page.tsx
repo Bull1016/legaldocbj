@@ -11,13 +11,13 @@ export const dynamic = "force-dynamic"
 export default async function AdminArticleEditPage({ params }: { params: Promise<{ id: string }> }) {
   await getAdminPageUser("/admin/articles")
   const { id } = await params
-  const categoriesPromise = adminGetCategories("resource_article") // en parallèle de la lecture du contenu
-  let article = undefined
-  if (id !== "nouveau") {
-    const publicId = parsePublicId(id) ?? notFound()
-    article = (await adminGetArticle(publicId)) ?? notFound()
-  }
-  const categories = await categoriesPromise
+  // Identifiant validé avant toute requête ; article et catégories sont ensuite lus en parallèle.
+  const publicId = id === "nouveau" ? null : (parsePublicId(id) ?? notFound())
+  const [found, categories] = await Promise.all([
+    publicId ? adminGetArticle(publicId) : undefined,
+    adminGetCategories("resource_article"),
+  ])
+  const article = publicId ? (found ?? notFound()) : undefined
   return (
     <div className="space-y-6">
       <Link href="/admin/articles" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">

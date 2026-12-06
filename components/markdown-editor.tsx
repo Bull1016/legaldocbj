@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react"
-import StarterKit from "@tiptap/starter-kit"
 import { Markdown } from "@tiptap/markdown"
 import { Placeholder } from "@tiptap/extensions"
 import {
@@ -32,12 +31,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { cleanEditorMarkdown, isAllowedLink } from "@/lib/markdown"
+import { articleStarterKit } from "@/lib/markdown-extensions"
 import { cn } from "@/lib/utils"
 
 /**
  * Éditeur de texte enrichi qui lit et produit du **Markdown** (rendu public par `components/markdown.tsx`).
- * Seuls les éléments que ce rendu affiche sont proposés : titres de section (##, ###), gras, italique,
- * listes, citation, séparateur et liens. Le HTML n'est jamais produit ni conservé.
+ * La barre d'outils propose titres de section (##, ###), gras, italique, listes, citation, séparateur
+ * et liens ; le code (en ligne et en bloc) est conservé sans bouton dédié (voir `lib/markdown-extensions.ts`).
+ * Le HTML n'est jamais produit ni conservé.
  */
 export function MarkdownEditor({
   id,
@@ -59,20 +60,7 @@ export function MarkdownEditor({
     // Rendu côté client uniquement : évite un écart d'hydratation.
     immediatelyRender: false,
     extensions: [
-      StarterKit.configure({
-        heading: { levels: [2, 3] },
-        // Sans équivalent dans le rendu Markdown public (pas de GFM) : désactivés.
-        strike: false,
-        underline: false,
-        code: false,
-        codeBlock: false,
-        link: {
-          openOnClick: false,
-          autolink: true,
-          defaultProtocol: "https",
-          isAllowedUri: (url) => isAllowedLink(url),
-        },
-      }),
+      articleStarterKit,
       Placeholder.configure({ placeholder: placeholder ?? "" }),
       Markdown,
     ],
@@ -91,6 +79,7 @@ export function MarkdownEditor({
           "[&_a]:text-primary [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground",
           "[&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:font-serif [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1 [&_h3]:font-semibold",
           "[&_hr]:my-4 [&_li]:ml-5 [&_ol]:list-decimal [&_p]:my-2 [&_ul]:list-disc",
+          "[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_pre_code]:p-0",
           "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left [&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-muted-foreground [&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]"
         ),
       },
