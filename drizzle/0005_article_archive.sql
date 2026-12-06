@@ -1,1 +1,0 @@
-ALTER TABLE "resource_article" ADD COLUMN "archivedAt" timestamp;

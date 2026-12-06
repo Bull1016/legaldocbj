@@ -5,50 +5,8 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1787955886068,
-      "tag": "0000_tan_vanisher",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1787959117769,
-      "tag": "0001_platform-security-retention",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1796210655106,
-      "tag": "0002_phase1-integrity",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1796213367217,
-      "tag": "0003_phase2-product",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1796499479339,
-      "tag": "0004_categories",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796506387657,
-      "tag": "0005_article_archive",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796507394905,
-      "tag": "0006_public_ids",
+      "when": 1796601118757,
+      "tag": "0000_init",
       "breakpoints": true
     }
   ]
