@@ -1,0 +1,319 @@
+# Plan d'exécution — Rapprocher LegalDoc BJ du modèle Legalstart
+
+> Rédigé le 09/12/2026, après l'audit technique (`docs/AUDIT.md`, phases 0 à 3 réalisées).
+> L'audit a rendu la plateforme **sûre et fiable** ; ce plan la rend **complète comme produit** : le client doit pouvoir aller seul de la découverte d'une démarche jusqu'au document final, comme sur Legalstart.
+
+## Sommaire
+
+1. [Constat](#1-constat)
+2. [Décisions métier à prendre avant de coder](#2-décisions-métier-à-prendre-avant-de-coder)
+3. [Vue d'ensemble des lots](#3-vue-densemble-des-lots)
+4. [Lot A — Boucler le service](#lot-a--boucler-le-service)
+5. [Lot B — Moteur de questionnaire](#lot-b--moteur-de-questionnaire)
+6. [Lot C — Parcours sans compte et conversion](#lot-c--parcours-sans-compte-et-conversion)
+7. [Lot D — Formules, options et frais légaux](#lot-d--formules-options-et-frais-légaux)
+8. [Lot E — Génération des actes et signature](#lot-e--génération-des-actes-et-signature)
+9. [Lot F — Catalogue, pages démarches et référencement](#lot-f--catalogue-pages-démarches-et-référencement)
+10. [Lot G — Droits réels des abonnements](#lot-g--droits-réels-des-abonnements)
+11. [Lot H — Conformité APDP et dette restante](#lot-h--conformité-apdp-et-dette-restante)
+12. [Définition de « terminé » (commune à tous les lots)](#12-définition-de--terminé--commune-à-tous-les-lots)
+13. [Suivi](#13-suivi)
+
+---
+
+## 1. Constat
+
+| # | Écart avec Legalstart | Gravité |
+|---|---|---|
+| 1 | L'agent ne peut **pas livrer de document final** au client : « Terminée » ne donne rien au client | 🔴 bloquant |
+| 2 | Formulaire **plat sur une page** : ni étapes, ni conditions, ni blocs répétables (associés), types de champs limités | 🔴 bloquant pour les sociétés |
+| 3 | Compte **obligatoire avant** de commencer ; quiz et simulateur renvoient vers `/dashboard` | 🟠 conversion |
+| 4 | Un **prix unique** par démarche ; pas de formules, d'options, de frais légaux séparés ; **aucune facture** | 🟠 |
+| 5 | Catalogue de **2 démarches** seulement | 🟠 |
+| 6 | Les réponses ne **génèrent aucun acte** (statuts, PV…) | 🟡 |
+| 7 | Pas de **messagerie** client ↔ juriste, pas de rendez-vous, pas de WhatsApp | 🟡 |
+| 8 | Pas de **signature électronique** | 🟡 |
+| 9 | Les offres d'abonnement **promettent** des droits non appliqués (consultations, formalités illimitées, support 4 h) | 🟠 risque juridique |
+| 10 | Pages démarches pauvres, pas de `sitemap`/`robots`/JSON-LD, pas de preuves de confiance | 🟡 |
+| 11 | Pas d'export ni de suppression de compte (APDP), restes de l'audit | 🟡 |
+
+**Briques déjà disponibles à réutiliser** : téléversement client Vercel Blob (`/api/uploads`, `lib/uploads.ts`), route de téléchargement authentifiée et journalisée (`/api/documents/[id]`), `docx` et `pdf-lib` (déjà en dépendances, utilisés par `lib/template-documents.ts`), e-mails transactionnels (`lib/notifications.ts`), paiement idempotent (`processPaymentSuccess`), catégories (`content_category`), cron quotidien.
+
+---
+
+## 2. Décisions métier à prendre avant de coder
+
+À trancher avec le porteur du projet ; chaque lot indique les décisions dont il dépend.
+
+| # | Question | Option recommandée | Bloque |
+|---|---|---|---|
+| D1 | Les pièces justificatives se fournissent-elles **avant** ou **après** le paiement ? | **Après** (comme Legalstart) : questionnaire → compte → paiement → pièces. Nouveau statut `awaiting_documents`. | B, C |
+| D2 | Facturation : simple **reçu** ou **facture normalisée e-MECeF** (DGI Bénin) ? La société éditrice est-elle assujettie à la TVA (18 %) ? | Valider avec le comptable ; prévoir l'intégration e-MECeF si assujettie | A2 |
+| D3 | Montant des **frais légaux** (APIEx, greffe, notaire, annonce) : forfait fixe par formule ou calculé (capital) ? | Forfait fixe par formule en V1, calcul selon le capital en V2 (réutiliser la logique du simulateur) | D |
+| D4 | Les frais légaux sont-ils **encaissés** par LegalDoc BJ puis reversés, ou payés directement par le client ? | Encaissés (un seul paiement), affichés séparément | D, A2 |
+| D5 | Abonnements : **appliquer** les droits promis ou **réduire** les promesses ? | Appliquer le quota de consultations et la remise sur formalités ; retirer « support 4 h » tant qu'il n'est pas mesuré | G |
+| D6 | Signature électronique : prestataire (Yousign, DocuSign…) ou signature manuscrite scannée ? | Reporter (lot E2) ; V1 = actes générés à imprimer et signer | E |
+| D7 | Liste et ordre des **nouvelles démarches**, avec un juriste qui valide champs et pièces | Voir lot F1 | F |
+| D8 | Numéro **WhatsApp** professionnel et horaires d'assistance | — | A3 |
+| D9 | Les agents voient-ils **toutes** les demandes ou seulement celles qui leur sont assignées ? | Assignées + file « non assignées » | H |
+
+---
+
+## 3. Vue d'ensemble des lots
+
+```
+A (livraison, facture, messagerie) ──┐
+                                     ├──► E (génération d'actes → livrables)
+B (moteur de questionnaire) ──► C (sans compte) ──► F (catalogue)
+                 └──► D (formules et frais) ──► G (droits abonnements)
+H (conformité, dette) : indépendant, à glisser entre deux lots
+```
+
+| Lot | Contenu | Charge estimée | Dépend de |
+|---|---|---|---|
+| **A** | Livrables, factures, messagerie, WhatsApp | 6–8 j | D2, D8 |
+| **B** | Étapes, conditions, blocs répétables, nouveaux types, sauvegarde auto | 10–12 j | D1 |
+| **C** | Questionnaire sans compte, pièces après paiement, relance | 5–6 j | B, D1 |
+| **D** | Formules, options, frais légaux, montant figé sur la demande | 5–6 j | D3, D4 |
+| **E** | Génération d'actes depuis les réponses (+ signature en E2) | 6–8 j | A1, B, D6 |
+| **F** | Nouvelles démarches, pages démarches riches, accueil, SEO | 6–8 j + contenu juridique | B, D, D7 |
+| **G** | Droits réels des abonnements | 3–4 j | D, D5 |
+| **H** | Export / suppression de compte, confidentialité, restes de l'audit | 3–4 j | D9 |
+
+Ordre conseillé : **A1 → B → C → D → A2 → F → E → G**, avec A3 et H en parallèle quand une personne est disponible. Une PR par sous-lot (A1, A2, …) vers `dev`.
+
+---
+
+## Lot A — Boucler le service
+
+### A1. Livraison des documents finaux 🔴
+
+**Objectif** : l'agent dépose un ou plusieurs documents (statuts, RCCM, casier…) que le client télécharge depuis son espace.
+
+**Données** — nouvelle table `request_deliverable` :
+`id`, `publicId` (uuid), `requestId` (FK cascade), `label` (ex. « Extrait RCCM »), `fileUrl`, `fileName`, `contentType`, `size`, `uploadedBy` (FK user), `createdAt`, `archivedAt` (retrait = archivage, jamais de suppression silencieuse).
+
+**Tâches**
+- `/api/uploads` : autoriser le personnel à téléverser sous un préfixe dédié `deliverables/{requestPublicId}/` (liste blanche PDF/images/DOCX, magic bytes revérifiés) ; le client garde son préfixe actuel.
+- Action `addDeliverableAction` / `archiveDeliverableAction` (`requireStaff`, Zod, `db.transaction`, `createAuditLog`, `request_event` de type `deliverable_added`).
+- `/api/documents/[id]` : servir aussi les livrables (propriétaire de la demande ou personnel), `attachment`, journalisé.
+- Back-office `/admin/demandes/[id]` : bloc « Documents à livrer » (dépôt, libellé, retrait).
+- Espace client `/dashboard/demandes/[id]` : bloc « Vos documents » mis en avant quand la demande est terminée.
+- Transition vers `completed` : refusée sans au moins un livrable, sauf case « Terminée sans document » avec motif obligatoire.
+- E-mail `notifyDeliverableAvailable` (après commit) avec lien vers la demande.
+- Cron de rétention : inclure les livrables dans la purge à 5 ans (hors `legalHold`).
+
+**Tests** : intégration (client étranger refusé au téléchargement, agent autorisé, transition `completed` sans livrable refusée, audit écrit) ; E2E : agent dépose → client télécharge.
+
+### A2. Factures et reçus
+
+**Objectif** : un document de paiement téléchargeable pour chaque paiement approuvé (demande ou abonnement).
+
+**Données** — table `invoice` : `publicId`, `number` (unique, séquentiel par année : `LDB-2026-000123`), `paymentId` (unique), instantané client (nom, e-mail, entreprise, IFU), `lines` (jsonb : honoraires, frais légaux, options), `subtotal`, `taxAmount`, `total`, `issuedAt`. Table `invoice_counter (year, last)` verrouillée par `SELECT … FOR UPDATE`.
+
+**Tâches**
+- Création dans `processPaymentSuccess`, **dans la même transaction**, idempotente (unicité sur `paymentId`).
+- Coordonnées de l'émetteur (raison sociale, RCCM, IFU, adresse) dans `lib/company-info.ts` alimenté par variables d'environnement (à ajouter à `.env.exemple`).
+- PDF généré côté serveur avec `pdf-lib` à la demande (`/api/invoices/[publicId]`), propriétaire ou admin.
+- Liste « Mes factures » dans `/dashboard/abonnement` et sur chaque demande payée ; colonne facture dans le back-office.
+- Si D2 = e-MECeF : appel de l'API DGI **hors transaction**, stocker le code MECeF et le QR code, file de reprise en cas d'échec (cron).
+
+**Tests** : numérotation sans trou ni doublon en concurrence, idempotence du webhook rejoué, accès refusé à un autre client.
+
+### A3. Messagerie et contact
+
+**Données** — table `request_message` : `publicId`, `requestId`, `authorId`, `authorRole`, `body` (texte brut, 5 000 caractères max), `attachments` (jsonb de blobs vérifiés), `readByClientAt`, `readByStaffAt`, `createdAt`.
+
+**Tâches**
+- Actions `sendRequestMessageAction` (client propriétaire ou personnel), `markMessagesReadAction`.
+- Fil de discussion sur les pages demande (client et back-office), compteur de non-lus dans la navigation.
+- E-mail de notification regroupé (au plus un toutes les 30 min par demande et destinataire).
+- Bouton WhatsApp (`NEXT_PUBLIC_WHATSAPP_NUMBER`, lien `wa.me` sans donnée personnelle dans l'URL) dans l'en-tête, le pied de page et les pages démarches.
+- Option ultérieure : demande de rappel téléphonique (créneau souhaité) rattachée à un conseil juridique.
+
+**Tests** : un client ne lit ni n'écrit dans la demande d'un autre ; message vide ou trop long refusé.
+
+---
+
+## Lot B — Moteur de questionnaire
+
+**Objectif** : des questionnaires en plusieurs étapes, avec conditions et blocs répétables, capables de décrire une création de société (N associés, gérant associé ou non, apports en numéraire ou en nature…).
+
+### B1. Modèle de données
+
+- Table `document_step` : `documentTypeId`, `title`, `description`, `sortOrder`. Un champ sans étape tombe dans une étape par défaut « Informations » (compatibilité avec l'existant).
+- Table `document_field_group` : `documentTypeId`, `stepId`, `key`, `label`, `itemLabel` (« Associé »), `minItems`, `maxItems`.
+- `document_field` : ajouter `stepId`, `groupId` (nullable), `visibleIf` (jsonb), `phase` (`questionnaire` | `documents`, voir D1), `placeholder`.
+- `request_value` : ajouter `itemIndex` (nullable) ; unicité `(requestId, fieldId, itemIndex)`.
+- Nouveaux types : `email`, `phone` (format béninois +229 sur 10 chiffres), `checkbox`, `radio`, `multiselect`, `amount` (XOF entier). Mettre à jour `FIELD_TYPES` et la contrainte CHECK (`NOT VALID` puis validation séparée).
+- Condition `visibleIf` : `{ fieldKey, operator: "equals" | "notEquals" | "in" | "filled" | "gte" | "lte", value }`, combinables par `all` / `any`.
+
+### B2. Logique partagée
+
+- `lib/form-logic.ts` (pur, sans dépendance serveur) : visibilité d'un champ, champs requis effectifs, nombre d'éléments d'un groupe. Utilisé **à l'identique** par le client et le serveur.
+- `lib/request-schema.ts` : construit le schéma Zod d'une démarche à partir de ses champs ; les valeurs de champs masqués sont **ignorées côté serveur**, jamais enregistrées.
+
+### B3. Interface client
+
+- `components/request-wizard/` : barre de progression, une étape par écran, boutons précédent/suivant, validation par étape, récapitulatif final modifiable.
+- Groupes répétables : « Ajouter un associé », suppression, minimum et maximum respectés.
+- **Sauvegarde automatique** du brouillon à chaque changement d'étape (`saveDraftStepAction`), reprise là où le client s'était arrêté.
+- Boutons désactivés tant que `useHydrated()` est faux.
+
+### B4. Back-office
+
+- `demarche-fields-editor` : gestion des étapes (glisser-déposer de l'ordre), des groupes, des conditions (éditeur guidé : « Afficher si [champ] [opérateur] [valeur] »), prévisualisation du questionnaire.
+- `/admin/demandes/[id]` : affichage par étape, groupes en tableaux (« Associé 1, 2… »).
+
+**Tests** : unitaires exhaustifs sur `form-logic` et `request-schema` ; intégration (valeur d'un champ masqué ignorée, groupe sous le minimum refusé, `itemIndex` hors limites refusé, champ d'une autre démarche refusé) ; E2E création de SARL à 2 associés.
+
+**Migration des données** : les démarches existantes reçoivent une étape par défaut ; aucune demande existante n'est modifiée.
+
+---
+
+## Lot C — Parcours sans compte et conversion
+
+**Dépend de** : B, D1.
+
+- Route publique `/services/[slug]/commencer` : le questionnaire (phase `questionnaire`, **sans fichier**) se remplit sans compte ; état conservé dans le navigateur (`localStorage`, clé par démarche, effacé après création du brouillon).
+- À l'étape « Récapitulatif » : création de compte ou connexion **dans le parcours**, puis création du brouillon côté serveur avec revalidation complète (rien n'est cru du navigateur).
+- Paiement, puis étape **« Pièces à fournir »** (champs de phase `documents`) ; statut `awaiting_documents` jusqu'à ce que les pièces requises soient déposées, puis `submitted`. Mettre à jour `REQUEST_STATUSES`, `STAFF_STATUS_TRANSITIONS`, la contrainte CHECK, les badges et les e-mails.
+- Quiz et simulateur : liens vers `/services/creation-entreprise/commencer?forme=…` avec la forme pré-remplie.
+- Relance des brouillons non payés (cron quotidien, J+1 puis J+3, une fois chacune, désinscription en un clic), uniquement pour les comptes créés.
+
+**Tests** : E2E visiteur → questionnaire → inscription → paiement simulé → pièces → soumise ; intégration sur les nouvelles transitions et l'idempotence des relances.
+
+---
+
+## Lot D — Formules, options et frais légaux
+
+**Dépend de** : D3, D4.
+
+**Données**
+- `document_offer` : `documentTypeId`, `key`, `name` (Essentiel / Standard / Express), `description`, `price` (honoraires XOF), `features` (jsonb), `delayLabel`, `highlight`, `sortOrder`, `active`.
+- `document_option` : options payantes (traitement express, domiciliation, annonce légale…), `price`, `offerKeys` compatibles.
+- `document_fee` : frais légaux par formule (`label`, `amount`, `payee` : APIEx, greffe, notaire…).
+- `request` : `offerId`, `selectedOptions` (jsonb), et **montants figés** `feesAmount`, `servicesAmount`, `totalAmount` au moment du choix.
+
+**Tâches**
+- Migration : chaque démarche existante reçoit une formule « Standard » au prix actuel ; `document_type.price` reste en lecture le temps de la transition puis est retiré.
+- `startRequestPayment` : montant = `totalAmount` figé ; la règle actuelle « prix modifié → annulation du paiement en attente » s'applique au total.
+- Choix de la formule en première étape du questionnaire ; récapitulatif détaillé honoraires / frais légaux / options.
+- Back-office des formules, options et frais dans `/admin/demarches`.
+- Les lignes de facture (A2) reprennent ce détail.
+
+**Tests** : intégration (montant falsifié refusé, option incompatible refusée, total recalculé côté serveur, webhook vérifie le total figé).
+
+---
+
+## Lot E — Génération des actes et signature
+
+### E1. Actes pré-remplis depuis le questionnaire
+
+**Dépend de** : A1, B.
+
+- Relier `legal_template` à une démarche : table `document_type_template` (`documentTypeId`, `templateId`, correspondance champ → marqueur).
+- Étendre `fillTemplate` aux **sections répétées** (`{{#associes}} … {{/associes}}`) et aux conditions simples, en déplaçant le moteur dans un module partagé utilisable côté serveur.
+- Bouton agent « Générer les actes » : produit les DOCX/PDF en **brouillon** que l'agent relit, modifie si besoin, puis publie comme livrable (A1). Jamais de livraison automatique sans relecture.
+- Modèles initiaux à faire valider par un juriste : statuts SARL et SUARL, déclaration de souscription et de versement, PV de nomination du gérant.
+
+### E2. Signature électronique (après D6)
+
+- Intégration d'un prestataire par son API (appels hors transaction, webhook signé, statut de signature par livrable, document signé ré-archivé).
+- Vérifier la valeur probante au regard du Code du numérique (loi n° 2017-20) et de l'Acte uniforme OHADA.
+
+---
+
+## Lot F — Catalogue, pages démarches et référencement
+
+### F1. Catalogue (après D7, contenu validé par un juriste)
+
+Navigation par catégories (table `content_category`) :
+
+| Catégorie | Démarches prioritaires |
+|---|---|
+| **Créer** | SARL, SUARL, SA, entreprise individuelle (établissement), association, ONG |
+| **Modifier** | Transfert de siège, changement de gérant, augmentation de capital, cession de parts, modification de l'objet |
+| **Gérer** | Approbation des comptes (AGO), domiciliation, secrétariat juridique |
+| **Fermer** | Dissolution, liquidation, radiation |
+| **Protéger** | Dépôt de marque (OAPI) |
+| **Particuliers** | Casier judiciaire, certificat de nationalité, actes d'état civil |
+
+Chaque démarche : formules, frais, questionnaire, pièces, délais, modèles d'actes liés. Ajout au seed pour la démonstration et les tests.
+
+### F2. Pages démarches
+
+- Colonnes de contenu sur `document_type` : `delayLabel`, `includes` (jsonb), `steps` (jsonb), `faq` (jsonb), `seoTitle`, `seoDescription` ; édition dans le back-office.
+- `/services/[slug]` : promesse, comparatif des formules, « Ce qui est inclus », déroulé en étapes, pièces à fournir, FAQ, bouton « Commencer » (lot C), WhatsApp.
+
+### F3. Accueil et confiance
+
+- Repositionner l'accueil sur l'entreprise (créer, gérer, modifier) avec les particuliers en second.
+- Témoignages **réels uniquement**, gérés en back-office (table `testimonial` avec consentement de l'auteur) ; indicateurs réels (dossiers traités, délai moyen) calculés en base.
+- Page « Qui sommes-nous » : juristes identifiés.
+
+### F4. Référencement
+
+- `app/sitemap.ts` (démarches, articles, modèles publics), `app/robots.ts`.
+- `generateMetadata` sur toutes les pages publiques ; images Open Graph.
+- JSON-LD : `Service` (démarches), `FAQPage`, `Article`, `Organization`.
+- Mesure : Search Console, Core Web Vitals.
+
+---
+
+## Lot G — Droits réels des abonnements
+
+**Dépend de** : D, D5.
+
+- `lib/entitlements.ts` : point unique qui répond « ce client a-t-il droit à X ? » à partir de l'abonnement actif.
+- Quota de **consultations** juridiques par période (compte des `legal_advice` sur la période en cours) ; au-delà, consultation payante ou blocage avec message.
+- **Formalités incluses** : formules marquées `includedInPlans` gratuites (honoraires à 0, frais légaux toujours dus) pour les plans concernés.
+- **Priorité** : file du back-office triée par plan, indicateur « Prioritaire ».
+- Mettre à jour `lib/plans.ts` pour que chaque promesse affichée corresponde à un droit appliqué (et retirer les autres).
+
+**Tests** : intégration (quota atteint, abonnement expiré, formalité incluse sans paiement des honoraires).
+
+---
+
+## Lot H — Conformité APDP et dette restante
+
+- **Export des données** du compte (JSON + pièces, archive téléchargeable, journalisé).
+- **Suppression du compte** à la demande : anonymisation identique au cron, sauf `legalHold` et pièces comptables conservées 10 ans ; confirmation par mot de passe et e-mail.
+- Page **Confidentialité** alignée sur le code : durées 5 / 3 / 10 ans, sous-traitants (Vercel, Resend, FedaPay, hébergeur de la base, prestataire de signature), transferts hors du Bénin.
+- Accès des agents limité aux demandes assignées si D9 le confirme (`requests.view.assigned`).
+- Restes de l'audit : 16 avertissements ESLint, `useHydrated()` sur tous les formulaires, moniteur externe sur `/api/health`, Prettier dans un commit dédié.
+
+---
+
+## 12. Définition de « terminé » (commune à tous les lots)
+
+Chaque sous-lot n'est fusionné que si :
+
+- [ ] Schéma modifié dans `lib/db/schema.ts`, migration générée **relue**, SQL **et** snapshot commités ; nouvelles FK/CHECK en `NOT VALID` puis validées.
+- [ ] Toute nouvelle table exposée a un `publicId` ; aucun id interne dans les URL ni les e-mails.
+- [ ] Chaque server action : `runAction()`, `requireUser`/`requireStaff`/`requireAdmin`, validation Zod, propriété vérifiée côté serveur, `createAuditLog` si sensible.
+- [ ] Écritures multi-tables en `db.transaction` ; aucun appel HTTP externe dans une transaction.
+- [ ] Tests unitaires et d'intégration ; test obligatoire pour tout ce qui touche paiement, webhook, cron ou droits d'accès ; E2E pour chaque nouveau parcours client.
+- [ ] Interface en français, jetons de couleur sémantiques, composants `components/ui`, prop `render` (jamais `asChild`).
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` verts ; CI verte.
+- [ ] `docs/AUDIT.md` et `CLAUDE.md` mis à jour (nouvelles tables, statuts, règles).
+- [ ] Vérifié dans le navigateur sur une base locale.
+
+---
+
+## 13. Suivi
+
+| Sous-lot | Statut | PR | Date |
+|---|---|---|---|
+| D1–D9 décisions | ⏳ à trancher | — | — |
+| A1 Livrables | ⏳ | — | — |
+| A2 Factures | ⏳ | — | — |
+| A3 Messagerie, WhatsApp | ⏳ | — | — |
+| B Moteur de questionnaire | ⏳ | — | — |
+| C Parcours sans compte | ⏳ | — | — |
+| D Formules et frais | ⏳ | — | — |
+| E1 Génération d'actes | ⏳ | — | — |
+| E2 Signature électronique | ⏳ | — | — |
+| F Catalogue et SEO | ⏳ | — | — |
+| G Droits des abonnements | ⏳ | — | — |
+| H Conformité et dette | ⏳ | — | — |
