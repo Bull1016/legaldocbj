@@ -13,6 +13,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MessageSquare, Scale, CheckCircle2, ShieldCheck, Send, Loader2 } from "lucide-react"
 import { createLegalAdviceAction } from "@/app/actions/legal-advice"
 
+// Valeur enregistrée → libellé affiché (SelectValue affiche le libellé grâce à `items`).
+const LEGAL_DOMAINS: Record<string, string> = {
+  "Droit des Sociétés / OHADA": "Droit des Sociétés / OHADA",
+  "Fiscalité & Impôts": "Fiscalité & Impôts Béninois",
+  "Droit du Travail & CNSS": "Droit du Travail & CNSS",
+  "Rédaction de Contrats": "Rédaction de Contrats & Baux",
+  "Propriété Intellectuelle (OAPI)": "Propriété Intellectuelle (OAPI)",
+}
+
 export default function ConseilJuridiquePage() {
   const router = useRouter()
   const [submitted, setSubmitted] = useState(false)
@@ -99,20 +108,21 @@ export default function ConseilJuridiquePage() {
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-muted-foreground">Domaine juridique</Label>
                       <Select
+                        items={LEGAL_DOMAINS}
                         value={formData.category}
                         onValueChange={(val) => {
                           if (val) setFormData({ ...formData, category: val })
                         }}
                       >
-                        <SelectTrigger className="bg-card">
+                        <SelectTrigger className="w-full bg-card">
                           <SelectValue placeholder="Sélectionnez le domaine" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="Droit des Sociétés / OHADA">Droit des Sociétés / OHADA</SelectItem>
-                          <SelectItem value="Fiscalité & Impôts">Fiscalité &amp; Impôts Béninois</SelectItem>
-                          <SelectItem value="Droit du Travail & CNSS">Droit du Travail &amp; CNSS</SelectItem>
-                          <SelectItem value="Rédaction de Contrats">Rédaction de Contrats &amp; Baux</SelectItem>
-                          <SelectItem value="Propriété Intellectuelle (OAPI)">Propriété Intellectuelle (OAPI)</SelectItem>
+                          {Object.entries(LEGAL_DOMAINS).map(([value, label]) => (
+                            <SelectItem key={value} value={value}>
+                              {label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>

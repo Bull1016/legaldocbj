@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Download, FileText, Sparkles, Check } from "lucide-react"
+import { buildTemplateFile, fillTemplate, templateFileName, TEMPLATE_FORMATS, type TemplateFormat } from "@/lib/template-documents"
+import { useHydrated } from "@/lib/use-hydrated"
 
 export type LibraryTemplate = {
   id: number
@@ -24,6 +26,9 @@ export function TemplateLibrary({ templates }: { templates: LibraryTemplate[] })
   const [selectedTemplate, setSelectedTemplate] = useState(templates[0])
   const [formData, setFormData] = useState<Record<string, string>>({})
   const [previewText, setPreviewText] = useState("")
+  const [downloading, setDownloading] = useState<TemplateFormat | null>(null)
+  const [downloadError, setDownloadError] = useState<string | null>(null)
+  const hydrated = useHydrated()
 
   function handleFieldChange(key: string, val: string) {
     const updated = { ...formData, [key]: val }
@@ -33,39 +38,36 @@ export function TemplateLibrary({ templates }: { templates: LibraryTemplate[] })
 
   function generateDocument(template: LibraryTemplate, data: Record<string, string>) {
     if (template.templateText === null) return
-    let text = template.templateText
-    template.fields.forEach((f) => {
-      const val = data[f.key] || `[${f.label}]`
-      text = text.replaceAll(`{{${f.key}}}`, val)
-    })
-    text = text.replaceAll("{{date}}", new Date().toLocaleDateString("fr-FR"))
-    setPreviewText(text)
+    setPreviewText(fillTemplate(template.templateText, template.fields, data))
   }
 
   function handleSelectTemplate(t: LibraryTemplate) {
     setSelectedTemplate(t)
     setFormData({})
+    setDownloadError(null)
     generateDocument(t, {})
   }
 
-  function handleDownload() {
+  async function handleDownload(format: TemplateFormat) {
     if (selectedTemplate.templateText === null) return
-    let textToDownload = previewText
-    if (!textToDownload) {
-      textToDownload = selectedTemplate.templateText
-      selectedTemplate.fields.forEach((f) => {
-        const val = formData[f.key] || `[${f.label}]`
-        textToDownload = textToDownload.replaceAll(`{{${f.key}}}`, val)
-      })
-      textToDownload = textToDownload.replaceAll("{{date}}", new Date().toLocaleDateString("fr-FR"))
+    setDownloading(format)
+    setDownloadError(null)
+    try {
+      const text = fillTemplate(selectedTemplate.templateText, selectedTemplate.fields, formData)
+      const file = await buildTemplateFile(selectedTemplate.title, text, format)
+      const url = URL.createObjectURL(file)
+      const element = document.createElement("a")
+      element.href = url
+      element.download = templateFileName(selectedTemplate.title, format)
+      document.body.appendChild(element)
+      element.click()
+      document.body.removeChild(element)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch {
+      setDownloadError("Le document n'a pas pu être généré. Réessayez.")
+    } finally {
+      setDownloading(null)
     }
-    const element = document.createElement("a")
-    const file = new Blob([textToDownload], { type: "text/plain;charset=utf-8" })
-    element.href = URL.createObjectURL(file)
-    element.download = `${selectedTemplate.title.replaceAll(" ", "_")}.txt`
-    document.body.appendChild(element)
-    element.click()
-    document.body.removeChild(element)
   }
 
   return (
@@ -139,14 +141,27 @@ export function TemplateLibrary({ templates }: { templates: LibraryTemplate[] })
                     Personnalisez les champs ci-dessous pour mettre à jour l&apos;acte.
                   </CardDescription>
                 </div>
-                <Button
-                  onClick={handleDownload}
-                  disabled={selectedTemplate.templateText === null}
-                  variant="secondary"
-                  className="gap-2 font-semibold shrink-0"
-                >
-                  <Download className="w-4 h-4" /> Télécharger (.txt)
-                </Button>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <div className="flex gap-2">
+                    {(Object.keys(TEMPLATE_FORMATS) as TemplateFormat[]).map((format) => (
+                      <Button
+                        key={format}
+                        onClick={() => handleDownload(format)}
+                        disabled={!hydrated || selectedTemplate.templateText === null || downloading !== null}
+                        variant="secondary"
+                        className="gap-2 font-semibold"
+                      >
+                        <Download className="w-4 h-4" aria-hidden="true" />
+                        {downloading === format ? "Génération…" : TEMPLATE_FORMATS[format].label}
+                      </Button>
+                    ))}
+                  </div>
+                  {downloadError && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {downloadError}
+                    </p>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="p-6 space-y-6">
                 {selectedTemplate.templateText === null ? (
@@ -182,7 +197,7 @@ export function TemplateLibrary({ templates }: { templates: LibraryTemplate[] })
                   </Label>
                   <Textarea
                     readOnly
-                    value={previewText || selectedTemplate.templateText}
+                    value={previewText || fillTemplate(selectedTemplate.templateText, selectedTemplate.fields, formData)}
                     className="min-h-[350px] font-mono text-xs bg-sidebar text-sidebar-foreground p-4 rounded-xl leading-relaxed border-none shadow-inner"
                   />
                 </div>
