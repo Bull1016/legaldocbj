@@ -71,7 +71,7 @@ export default function SimulateurPage() {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-muted-foreground">Forme juridique</Label>
                 <Select value={legalForm} onValueChange={(value) => value && setLegalForm(value)}>
-                  <SelectTrigger className="bg-card">
+                  <SelectTrigger className="w-full bg-card">
                     <SelectValue placeholder="Forme juridique" />
                   </SelectTrigger>
                   <SelectContent>

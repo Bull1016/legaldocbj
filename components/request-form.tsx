@@ -173,7 +173,7 @@ export function RequestForm({
             value={companyId}
             onValueChange={(v) => v && setCompanyId(v)}
           >
-            <SelectTrigger id="request-company">
+            <SelectTrigger id="request-company" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -213,7 +213,7 @@ export function RequestForm({
               />
             ) : field.fieldType === "select" ? (
               <Select value={fs.value} onValueChange={(v) => v && update(field.id, { value: v })}>
-                <SelectTrigger id={`field-${field.id}`}>
+                <SelectTrigger id={`field-${field.id}`} className="w-full">
                   <SelectValue placeholder="Sélectionnez…" />
                 </SelectTrigger>
                 <SelectContent>
