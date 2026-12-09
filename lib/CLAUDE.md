@@ -1,0 +1,51 @@
+# lib — Logique serveur et domaine métier
+
+Chargé quand on touche à `lib/`. Base de données : [`lib/db/CLAUDE.md`](db/CLAUDE.md).
+
+## Modules
+
+| Fichier | Rôle |
+|---|---|
+| `auth.ts` | Config Better Auth (pool `pg` brut, pas l'adaptateur Drizzle), plugin `twoFactor` |
+| `session.ts` | `getSessionUser()` (React.cache, pour les pages) / `requireUser()` (pour les actions) — relit rôle et 2FA en base |
+| `authz.ts` | `requireStaff` / `requireAdmin` (actions) ; `getStaffPageUser` / `getAdminPageUser` (pages, redirigent) |
+| `actions.ts` | `runAction()` + `ActionError` : format `{ ok, data } \| { ok: false, error }` |
+| `queries.ts` / `admin-queries.ts` | Lectures (server-only) de l'espace client / du back-office |
+| `roles.ts` | RBAC `admin \| agent \| client`, `hasPermission` / `isStaff` / `isAdmin` |
+| `status.ts` | Statuts, transitions (`STAFF_STATUS_TRANSITIONS`, `canStaffTransition`), types de champs, `formatPrice` |
+| `fedapay.ts` | `createFedaPayTransaction` (HTTP hors transaction SQL), `startRequestPayment`, `syncPaymentWithFedaPay`, `processPaymentSuccess` (idempotent) |
+| `fedapay-webhook.ts` | Vérification HMAC de la signature webhook |
+| `plans.ts` | Offres d'abonnement (source unique des prix), durée 30 jours |
+| `notifications.ts` | E-mails transactionnels (échappés, envoyés après commit) |
+| `uploads.ts` | Liste blanche des types, propriété des blobs, magic bytes |
+| `public-id.ts` | `publicIdSchema` / `parsePublicId` |
+| `categories.ts` / `category-store.ts` | `CATEGORY_DOMAINS`, `resolveCategory` |
+| `audit.ts` | `createAuditLog` |
+| `logger.ts` | Logs JSON structurés (secrets masqués) : `logger.*` plutôt que `console.*` côté serveur |
+| `alerts.ts` | `alertOps()` : log + e-mail à `ALERT_EMAIL` |
+
+Les helpers serveur portent `import "server-only"`. Erreur serveur non gérée : journalisée par `instrumentation.ts` (`onRequestError`).
+
+## Domaine métier
+
+- **Rôles** : `client` (ses propres demandes), `agent` (traitement, back-office), `admin` (tout, y compris rôles et démarches).
+- **Statuts d'une demande** : `draft → submitted → in_review → need_info ↔ submitted → completed | rejected`.
+- **Paiement à la soumission** : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
+- **FedaPay** : `callback_url` = page de retour client ; le webhook se configure dans le tableau de bord FedaPay et fait foi (signature, montant, devise → `processPaymentSuccess` ou `markPaymentFailed`). Paiement simulé : `isSimulatedPaymentAllowed()` (sandbox, sans clé, hors production).
+- **Abonnement** : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
+- **Montants** : entiers en XOF, affichés avec `formatPrice`.
+- **Rétention** : voir [`app/api/CLAUDE.md`](../app/api/CLAUDE.md) (crons).
+- Évolutions prévues et décisions D1–D9 : `docs/PLAN_EXECUTION_LEGALSTART.md`.
+
+## Variables d'environnement
+
+Modèle : `.env.exemple` (ne jamais commiter `.env`).
+
+- Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`.
+- Indispensables en production : `RESEND_API_KEY`, `EMAIL_FROM`. Sans `RESEND_API_KEY`, les e-mails sont écrits dans la console du serveur avec leurs liens.
+- Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `ALERT_EMAIL`, `STAFF_2FA_OPTIONAL=true` (dev uniquement).
+- Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
+
+## Pièges
+
+- Dépendance transitive `zod` de `@vercel/blob` forcée en `^4.6.6` via `overrides` dans `pnpm-workspace.yaml`.

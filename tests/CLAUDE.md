@@ -1,0 +1,17 @@
+# tests — Vitest et Playwright
+
+Chargé quand on écrit ou lance des tests.
+
+| Dossier | Contenu | Commande |
+|---|---|---|
+| `unit/` | Sans base | `pnpm test` |
+| `integration/` | Vraie base PostgreSQL **locale dédiée** (vidée). Session simulée via `vi.mock("@/lib/session")`, helpers dans `helpers.ts` | `TEST_DATABASE_URL=… pnpm test:integration` |
+| `e2e/` | Playwright, lance `pnpm dev` sur `:3200`, base vidée. Comptes dans `users.ts`, base préparée par `prepare-db.ts` | `E2E_DATABASE_URL=… pnpm test:e2e` |
+| `stubs/` | Remplacements de modules pour les tests | — |
+
+## Règles
+
+- Les suites d'intégration et E2E **refusent une base non locale** : ne jamais pointer vers une base partagée.
+- Toute correction de bug touchant **paiement, webhook, cron ou droits d'accès** s'accompagne d'un test.
+- E2E pour chaque nouveau parcours client.
+- La CI (`.github/workflows/ci.yml`) lance lint, typecheck, tests unitaires, contrôle des migrations, build, audit, puis intégration et E2E sur un service PostgreSQL.

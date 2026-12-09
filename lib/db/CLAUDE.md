@@ -1,0 +1,38 @@
+# lib/db — Base de données (Drizzle ORM + PostgreSQL)
+
+Chargé quand on touche au schéma, aux requêtes ou au seed. Fichiers : `index.ts` (pool + drizzle), `schema.ts`, `seed.ts`. Les migrations sont dans `drizzle/`.
+
+## Changement de schéma
+
+1. Modifier `lib/db/schema.ts`.
+2. `pnpm db:generate` → **relire le SQL** généré.
+3. `pnpm db:migrate` (jamais `db:push` sur une base partagée).
+4. Commiter le SQL **et** le snapshot de `drizzle/`.
+
+- Nouvelles FK/CHECK sur des tables existantes : `NOT VALID` dans la migration, puis validation séparée.
+- Toute nouvelle table exposée reçoit `publicId: uuid("publicId").notNull().defaultRandom().unique()`. L'id interne (`serial`) ne sort pas du serveur ; dans les requêtes de liste, `id` contient le `publicId`.
+- Les colonnes des tables Better Auth restent en camelCase (imposé par Better Auth ; `lib/auth.ts` utilise un pool `pg` brut, pas l'adaptateur Drizzle).
+
+## Écritures et requêtes
+
+- Écriture dans plusieurs tables → `db.transaction`. Aucun appel HTTP externe dans une transaction.
+- `updatedAt: new Date()` à la main (pas de `$onUpdate`).
+- Préférer une requête agrégée ou un `JOIN` à des requêtes en boucle ; paralléliser les requêtes indépendantes avec `Promise.all`.
+- Montants : entiers en **XOF**, sans centimes.
+
+## Modèle
+
+- Démarche (`document_type`) → champs dynamiques (`document_field`) ; réponses dans `request_value`, historique dans `request_event`.
+- `document_field.options` : `jsonb` (`string[]`), seulement pour le type `select`.
+- **Ne jamais supprimer un `document_field` utilisé par des demandes** : l'archiver (`archived = true`). Les formulaires ne lisent que les champs non archivés.
+- Catégories : table `category` avec un `domain` (`CATEGORY_DOMAINS`, `lib/categories.ts`). Les contenus stockent `categoryId` **et** une copie texte `category`.
+- Articles : suppression = archivage (`archivedAt`) ; toute lecture ou écriture filtre `archivedAt IS NULL`.
+
+## Commandes
+
+```bash
+pnpm db:generate
+pnpm db:migrate
+pnpm db:seed                 # données de démonstration (lit .env)
+pnpm admin:create [email] [motDePasse] [nom]
+```
