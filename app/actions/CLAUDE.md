@@ -1,0 +1,30 @@
+# app/actions — Server actions
+
+Chargé quand on touche aux server actions (`admin`, `requests`, `subscription`, `legal-advice`, `content`, `company`). Le contexte général est dans [`app/CLAUDE.md`](../CLAUDE.md).
+
+## Règles de sécurité (non négociables)
+
+- Une server action est un **endpoint POST public** : les types TypeScript ne protègent rien.
+- Chaque action :
+  1. est enveloppée dans `runAction()` (`lib/actions.ts`), qui renvoie `{ ok, data } | { ok: false, error }` ;
+  2. commence par `requireUser()` / `requireStaff()` / `requireAdmin()` (`lib/session.ts`, `lib/authz.ts`) ;
+  3. **valide ses entrées à l'exécution** avec Zod ;
+  4. signale les erreurs attendues avec `throw new ActionError("message en français")`.
+- Valider les valeurs fermées contre leurs listes : rôles (`ROLES`), statuts (`REQUEST_STATUSES`), types de champs (`FIELD_TYPES`).
+- Les changements de statut passent par `canStaffTransition()` (`lib/status.ts`) : ne jamais écrire un statut sans vérifier la transition.
+- Ne jamais faire confiance à un identifiant ou une URL envoyés par le client (`fieldId`, `fileUrl`, `userId`…) : vérifier l'appartenance côté serveur.
+- Les arguments des actions utilisent le `publicId` (validé par `publicIdSchema` de `lib/public-id.ts`), jamais l'id interne, sauf `fieldId` et `categoryId` imbriqués dans les formulaires.
+- **Ne rien exporter d'un fichier `"use server"` qui ne soit pas une action** : chaque export devient appelable. Les helpers vont dans `lib/` avec `import "server-only"`.
+- Pas de fichier téléversé dans une server action : le client téléverse via `/api/uploads` ; l'action revérifie propriété et magic bytes (`lib/uploads.ts`) avant d'enregistrer.
+- Journaliser avec `createAuditLog` (`lib/audit.ts`) toute action sensible : rôles, statuts, assignations, démarches, paiements, accès aux documents.
+
+## Écritures
+
+- Écriture dans plusieurs tables → `db.transaction`. Aucun appel HTTP externe (FedaPay, Resend) dans la transaction : e-mails envoyés **après** commit.
+- `updatedAt: new Date()` à la main à chaque mise à jour.
+- Contenus catégorisés : écrire `categoryId` (vérifié par `resolveCategory`, `lib/category-store.ts`) **et** la copie du nom dans la colonne texte `category`. Création de catégorie réservée aux admins (`createCategoryAction`).
+- `revalidatePath` après écriture.
+
+## Tests
+
+Toute correction touchant paiement ou droits d'accès s'accompagne d'un test d'intégration (voir [`tests/CLAUDE.md`](../../tests/CLAUDE.md)).

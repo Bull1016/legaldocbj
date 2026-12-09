@@ -41,21 +41,23 @@
 
 ---
 
-## 2. Décisions métier à prendre avant de coder
+## 2. Décisions métier (tranchées le 2026-12-09)
 
-À trancher avec le porteur du projet ; chaque lot indique les décisions dont il dépend.
+Chaque lot indique les décisions dont il dépend. Les points marqués « à fournir » ne bloquent pas le code : ils sont rendus configurables.
 
-| # | Question | Option recommandée | Bloque |
+| # | Question | Décision | Bloque |
 |---|---|---|---|
-| D1 | Les pièces justificatives se fournissent-elles **avant** ou **après** le paiement ? | **Après** (comme Legalstart) : questionnaire → compte → paiement → pièces. Nouveau statut `awaiting_documents`. | B, C |
-| D2 | Facturation : simple **reçu** ou **facture normalisée e-MECeF** (DGI Bénin) ? La société éditrice est-elle assujettie à la TVA (18 %) ? | Valider avec le comptable ; prévoir l'intégration e-MECeF si assujettie | A2 |
-| D3 | Montant des **frais légaux** (APIEx, greffe, notaire, annonce) : forfait fixe par formule ou calculé (capital) ? | Forfait fixe par formule en V1, calcul selon le capital en V2 (réutiliser la logique du simulateur) | D |
-| D4 | Les frais légaux sont-ils **encaissés** par LegalDoc BJ puis reversés, ou payés directement par le client ? | Encaissés (un seul paiement), affichés séparément | D, A2 |
-| D5 | Abonnements : **appliquer** les droits promis ou **réduire** les promesses ? | Appliquer le quota de consultations et la remise sur formalités ; retirer « support 4 h » tant qu'il n'est pas mesuré | G |
-| D6 | Signature électronique : prestataire (Yousign, DocuSign…) ou signature manuscrite scannée ? | Reporter (lot E2) ; V1 = actes générés à imprimer et signer | E |
-| D7 | Liste et ordre des **nouvelles démarches**, avec un juriste qui valide champs et pièces | Voir lot F1 | F |
-| D8 | Numéro **WhatsApp** professionnel et horaires d'assistance | — | A3 |
-| D9 | Les agents voient-ils **toutes** les demandes ou seulement celles qui leur sont assignées ? | Assignées + file « non assignées » | H |
+| D1 | Pièces justificatives **avant** ou **après** le paiement ? | ✅ **Après** : questionnaire → compte → paiement → pièces. Nouveau statut `awaiting_documents`. | B, C |
+| D2 | Facturation : **reçu** ou **facture normalisée e-MECeF** (DGI) ? Assujettie à la TVA (18 %) ? | ✅ **Reçu PDF en V1**, modèle de données prêt pour e-MECeF (TVA, code MECeF, QR code nullable). Assujettissement **à confirmer par le comptable** ; intégration e-MECeF dès confirmation. | A2 |
+| D3 | Frais légaux : forfait ou calculés selon le capital ? | ✅ **Forfait fixe par formule en V1**, calcul selon le capital en V2 (logique du simulateur). | D |
+| D4 | Frais légaux encaissés par LegalDoc BJ ou payés par le client ? | ✅ **Encaissés** : un seul paiement FedaPay, honoraires et frais légaux affichés séparément, puis reversés. | D, A2 |
+| D5 | Abonnements : appliquer ou réduire les promesses ? | ✅ **Appliquer** le quota de consultations, les formalités incluses / la remise et la priorité ; **retirer « support 4 h »** tant qu'il n'est pas mesuré. | G |
+| D6 | Signature électronique ? | ✅ **Reportée (E2)**. V1 : actes générés à imprimer, signer et téléverser. | E |
+| D7 | Liste et ordre des nouvelles démarches | ✅ **Ordre F1** : Créer, puis Modifier, Gérer, Fermer, Protéger, Particuliers. Champs et pièces validés par un juriste avant publication. | F |
+| D8 | Numéro WhatsApp et horaires d'assistance | ✅ **Configurable**, valeurs **à fournir** : variables d'environnement (numéro, horaires) ; bouton WhatsApp masqué tant que le numéro est vide. | A3 |
+| D9 | Les agents voient toutes les demandes ou seulement les leurs ? | ✅ **Assignées + file « non assignées »** (permission `requests.view.assigned`) ; les admins voient tout. | H |
+
+**Reste à obtenir** : confirmation TVA / e-MECeF (comptable, D2), numéro WhatsApp et horaires (D8), juriste désigné pour valider le catalogue (D7).
 
 ---
 
@@ -280,7 +282,7 @@ Chaque démarche : formules, frais, questionnaire, pièces, délais, modèles d'
 - **Export des données** du compte (JSON + pièces, archive téléchargeable, journalisé).
 - **Suppression du compte** à la demande : anonymisation identique au cron, sauf `legalHold` et pièces comptables conservées 10 ans ; confirmation par mot de passe et e-mail.
 - Page **Confidentialité** alignée sur le code : durées 5 / 3 / 10 ans, sous-traitants (Vercel, Resend, FedaPay, hébergeur de la base, prestataire de signature), transferts hors du Bénin.
-- Accès des agents limité aux demandes assignées si D9 le confirme (`requests.view.assigned`).
+- Accès des agents limité aux demandes assignées + file « non assignées » (D9, `requests.view.assigned`) ; les admins voient tout.
 - Restes de l'audit : 16 avertissements ESLint, `useHydrated()` sur tous les formulaires, moniteur externe sur `/api/health`, Prettier dans un commit dédié.
 
 ---
@@ -305,7 +307,7 @@ Chaque sous-lot n'est fusionné que si :
 
 | Sous-lot | Statut | PR | Date |
 |---|---|---|---|
-| D1–D9 décisions | ⏳ à trancher | — | — |
+| D1–D9 décisions | ✅ tranchées (D2, D7, D8 : infos à fournir) | — | 2026-12-09 |
 | A1 Livrables | ⏳ | — | — |
 | A2 Factures | ⏳ | — | — |
 | A3 Messagerie, WhatsApp | ⏳ | — | — |
