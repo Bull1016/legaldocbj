@@ -1,3 +1,4 @@
+import { listRequestMessages } from "@/lib/messages"
 import { db } from "@/lib/db"
 import "server-only"
 
@@ -70,7 +71,7 @@ export async function getMyRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], values, events, fields, deliverables, invoices] = await Promise.all([
+  const [[docType], values, events, fields, deliverables, invoices, messages] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db.select().from(requestValue).where(eq(requestValue.requestId, id)),
     db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
@@ -97,9 +98,10 @@ export async function getMyRequestDetail(publicId: string) {
       .from(invoice)
       .where(and(eq(invoice.requestId, id), eq(invoice.userId, user.id)))
       .orderBy(desc(invoice.issuedAt)),
+    listRequestMessages(id),
   ])
 
-  return { request: req, documentType: docType, values, events, fields, deliverables, invoices }
+  return { request: req, documentType: docType, values, events, fields, deliverables, invoices, messages }
 }
 
 export async function getMyLegalAdvice() {

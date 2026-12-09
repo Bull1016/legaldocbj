@@ -11,6 +11,7 @@ import {
   jsonb,
   bigint,
   uuid,
+  primaryKey,
 } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 
@@ -282,6 +283,67 @@ export const requestDeliverable = pgTable(
     index("request_deliverable_request_id_idx").on(table.requestId),
     check("request_deliverable_size_check", sql`${table.size} >= 0`),
   ]
+)
+
+/** Pièce jointe d'un message (blob vérifié). Réservé : pas encore de pièces jointes en V1. */
+export type RequestMessageAttachment = {
+  fileUrl: string
+  fileName: string
+  contentType: string
+  size: number
+}
+
+/** Longueur maximale d'un message (texte brut). */
+export const REQUEST_MESSAGE_MAX_LENGTH = 5000
+
+// Messagerie entre le client et le personnel sur une demande (A3). Texte brut, jamais rendu
+// en HTML. L'auteur marque son propre côté comme lu à l'envoi : readByClientAt pour un
+// message du client, readByStaffAt pour un message du personnel.
+export const requestMessage = pgTable(
+  "request_message",
+  {
+    id: serial("id").primaryKey(),
+    // Identifiant exposé (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    requestId: integer("requestId")
+      .notNull()
+      .references(() => request.id, { onDelete: "cascade" }),
+    authorId: text("authorId").references(() => user.id, { onDelete: "set null" }),
+    authorRole: text("authorRole").notNull(), // client | agent | admin (au moment de l'envoi)
+    body: text("body").notNull(),
+    attachments: jsonb("attachments").$type<RequestMessageAttachment[]>().notNull().default([]),
+    readByClientAt: timestamp("readByClientAt"),
+    readByStaffAt: timestamp("readByStaffAt"),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("request_message_request_id_idx").on(table.requestId, table.createdAt),
+    // Compteur de non-lus du personnel : messages de clients pas encore lus.
+    index("request_message_unread_staff_idx")
+      .on(table.requestId)
+      .where(sql`${table.authorRole} = 'client' and ${table.readByStaffAt} is null`),
+    check("request_message_author_role_check", sql`${table.authorRole} in ('client', 'agent', 'admin')`),
+    check(
+      "request_message_body_check",
+      sql`char_length(${table.body}) between 1 and ${sql.raw(String(REQUEST_MESSAGE_MAX_LENGTH))}`
+    ),
+  ]
+)
+
+// Dernier e-mail « nouveau message » envoyé par demande et destinataire : au plus un toutes
+// les 30 minutes (lib/messages.ts).
+export const requestMessageNotification = pgTable(
+  "request_message_notification",
+  {
+    requestId: integer("requestId")
+      .notNull()
+      .references(() => request.id, { onDelete: "cascade" }),
+    recipientId: text("recipientId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    lastSentAt: timestamp("lastSentAt").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.requestId, table.recipientId] })]
 )
 
 // Companies registered or managed on the platform.

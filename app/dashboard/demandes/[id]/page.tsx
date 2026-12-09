@@ -13,6 +13,8 @@ import { formatPrice } from "@/lib/status"
 import { getSessionUser } from "@/lib/session"
 import { getMyRequestDetail } from "@/lib/queries"
 import { formatFileSize } from "@/lib/utils"
+import { RequestMessages } from "@/components/request-messages"
+import { canMessageOnStatus } from "@/lib/messages"
 
 
 export default async function RequestDetailPage({
@@ -28,7 +30,7 @@ export default async function RequestDetailPage({
   const detail = await getMyRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, values, events, fields, deliverables, invoices } = detail
+  const { request: req, documentType, values, events, fields, deliverables, invoices, messages } = detail
   const fieldLabel = (fieldId: number, key: string) => fields.find((f) => f.id === fieldId)?.label ?? key
   const canSubmit = req.status === "draft" || req.status === "need_info"
   const price = documentType?.price ?? 0
@@ -151,6 +153,16 @@ export default async function RequestDetailPage({
           )}
         </Card>
       )}
+
+      <div className="mt-6">
+        <RequestMessages
+          requestId={req.publicId}
+          viewer="client"
+          messages={messages}
+          canSend={canMessageOnStatus(req.status)}
+          closedReason="La messagerie s'ouvre dès que votre demande est soumise."
+        />
+      </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="p-6 lg:col-span-2">

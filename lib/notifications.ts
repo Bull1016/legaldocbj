@@ -155,3 +155,32 @@ export async function notifyDeliverableAvailable(input: {
     )
   )
 }
+
+/**
+ * Nouveau(x) message(s) sur une demande. Le contenu n'est jamais recopié dans l'e-mail :
+ * le destinataire le lit dans son espace. Regroupé (au plus un toutes les 30 minutes par
+ * demande et destinataire) par lib/messages.ts.
+ */
+export async function notifyNewRequestMessage(input: {
+  to: string
+  name: string
+  reference: string
+  documentTypeName: string
+  unreadCount: number
+  /** Chemin de la demande dans l'espace du destinataire. */
+  path: string
+}) {
+  const what =
+    input.unreadCount > 1 ? `${input.unreadCount} nouveaux messages` : "un nouveau message"
+  await safeSend(
+    input.to,
+    `Nouveau message — ${input.documentTypeName} (${input.reference})`,
+    layout(
+      `Votre demande ${input.reference}`,
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>Vous avez ${escapeHtml(what)} concernant la demande « ${escapeHtml(
+        input.documentTypeName
+      )} » (${escapeHtml(input.reference)}).</p><p>Pour des raisons de confidentialité, le contenu n'est pas recopié dans cet e-mail.</p>`,
+      { href: appUrl(input.path), label: "Lire et répondre" }
+    )
+  )
+}

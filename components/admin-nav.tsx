@@ -3,12 +3,14 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
+import { NavBadge } from "@/components/nav-badges"
 
 type NavItem = {
   href: string
   label: string
   /** Icône déjà rendue : un composant (fonction) ne peut pas traverser la frontière serveur → client. */
   icon: React.ReactNode
+  badge?: number
 }
 
 export function AdminNav({ items }: { items: NavItem[] }) {
@@ -38,6 +40,7 @@ export function AdminNav({ items }: { items: NavItem[] }) {
           >
             {item.icon}
             {item.label}
+            <NavBadge count={item.badge} label="non lus" />
           </Link>
         )
       })}
@@ -70,6 +73,7 @@ export function AdminNavMobile({ items }: { items: NavItem[] }) {
           >
             {item.icon}
             {item.label}
+            <NavBadge count={item.badge} label="non lus" />
           </Link>
         )
       })}

@@ -22,6 +22,13 @@
       "when": 1796804385044,
       "tag": "0002_invoice",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796805777333,
+      "tag": "0003_request_message",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import { Menu } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useSession } from "@/lib/auth-client"
 import { UserMenu } from "@/components/user-menu"
+import { WhatsAppButton } from "@/components/whatsapp-button"
 
 const NAV_LINKS = [
   { href: "/quiz-forme-juridique", label: "Créer mon entreprise" },
@@ -60,6 +61,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <WhatsAppButton variant="ghost" className="hidden md:inline-flex" />
           <Link
             href="/dashboard/entreprise"
             className={cn(buttonVariants({ size: "sm" }), "hidden sm:inline-flex font-semibold")}
@@ -123,6 +125,7 @@ export function SiteHeader() {
                 >
                   Mon espace entreprise
                 </Link>
+                <WhatsAppButton label="Écrire sur WhatsApp" showHours className="mt-2" />
               </nav>
             </SheetContent>
           </Sheet>

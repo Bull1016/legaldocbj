@@ -23,7 +23,7 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 ## Crons
 
 - `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7), reçus manquants des paiements approuvés (`issueMissingInvoices`).
-- `/api/cron/data-retention` : pièces et documents finaux des demandes clôturées supprimés après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans avec leur reçu (cascade), sauf `legalHold`.
+- `/api/cron/data-retention` : pièces, documents finaux et messages des demandes clôturées supprimés après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans avec leur reçu (cascade), sauf `legalHold`.
 
 ## Règles
 

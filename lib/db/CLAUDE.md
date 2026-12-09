@@ -28,6 +28,7 @@ Chargé quand on touche au schéma, aux requêtes ou au seed. Fichiers : `index.
 - Catégories : table `category` avec un `domain` (`CATEGORY_DOMAINS`, `lib/categories.ts`). Les contenus stockent `categoryId` **et** une copie texte `category`.
 - Articles : suppression = archivage (`archivedAt`) ; toute lecture ou écriture filtre `archivedAt IS NULL`.
 - Reçus : `invoice` (un par paiement approuvé, `paymentId` unique, suppression en cascade avec le paiement) et `invoice_counter` (`year`, `last`), incrémenté par `INSERT … ON CONFLICT DO UPDATE` dans la transaction du paiement. Ne jamais modifier un reçu émis ni réutiliser un numéro.
+- Messages d'une demande : `request_message` (texte brut ≤ 5 000, `authorRole`, `readByClientAt` / `readByStaffAt`, `attachments` réservé) ; `request_message_notification` (dernier e-mail par demande et destinataire). Dans un `sql` brut, ne pas passer un `Date` en paramètre pour comparer à une colonne `timestamp` (envoyé avec le décalage local) : comparer en SQL ou via les opérateurs Drizzle.
 - Documents finaux d'une demande : `request_deliverable` (déposés par le personnel). Retrait = archivage (`archivedAt`, `archivedBy`) ; le client ne lit que les non archivés. Seule la tâche de conservation supprime ligne et blob.
 
 ## Commandes

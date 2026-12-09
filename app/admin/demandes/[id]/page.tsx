@@ -10,6 +10,8 @@ import { formatPrice } from "@/lib/status"
 import { adminGetRequestDetail, staffGetDocumentFields } from "@/lib/admin-queries"
 import { RequestAdminControls } from "@/components/request-admin-controls"
 import { RequestDeliverablesAdmin } from "@/components/request-deliverables-admin"
+import { RequestMessages } from "@/components/request-messages"
+import { canMessageOnStatus } from "@/lib/messages"
 
 export const dynamic = "force-dynamic"
 
@@ -25,7 +27,7 @@ export default async function AdminRequestDetailPage({
   const detail = await adminGetRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, client, values, events, assignees, deliverables, invoices } = detail
+  const { request: req, documentType, client, values, events, assignees, deliverables, invoices, messages } = detail
   const fields = await staffGetDocumentFields(req.documentTypeId)
 
   const getFieldLabel = (fieldId: number, key: string) =>
@@ -117,6 +119,14 @@ export default async function AdminRequestDetailPage({
               <p className="text-sm text-muted-foreground">Données client introuvables.</p>
             )}
           </Card>
+
+          <RequestMessages
+            requestId={req.publicId}
+            viewer="staff"
+            messages={messages}
+            canSend={canMessageOnStatus(req.status)}
+            closedReason="Brouillon du client : la messagerie s'ouvre à la soumission."
+          />
 
           {/* Formulaire soumis */}
           <Card className="p-6">

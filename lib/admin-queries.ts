@@ -1,6 +1,7 @@
 import "server-only"
 
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
+import { listRequestMessages } from "@/lib/messages"
 import { db } from "@/lib/db"
 import { auditLog, documentField, documentType, invoice, legalAdvice, legalTemplate, request, requestDeliverable, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
 import { alias } from "drizzle-orm/pg-core"
@@ -75,7 +76,7 @@ export async function adminGetRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], [client], values, events, assignees, deliverables, invoices] = await Promise.all([
+  const [[docType], [client], values, events, assignees, deliverables, invoices, messages] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db
       .select({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt })
@@ -110,9 +111,10 @@ export async function adminGetRequestDetail(publicId: string) {
       .from(invoice)
       .where(eq(invoice.requestId, id))
       .orderBy(desc(invoice.issuedAt)),
+    listRequestMessages(id),
   ])
 
-  return { request: req, documentType: docType, client, values, events, assignees, deliverables, invoices }
+  return { request: req, documentType: docType, client, values, events, assignees, deliverables, invoices, messages }
 }
 
 /** Tous les champs d'une démarche, archivés compris (pour afficher l'historique). */

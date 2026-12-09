@@ -177,6 +177,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 | `request_value` | Valeurs saisies / fichiers d'une demande | Oui |
 | `request_event` | Historique d'une demande | Oui |
 | `request_deliverable` | Documents finaux livrés au client (ajout 09/12/2026, plan A1) | Oui |
+| `request_message`, `request_message_notification` | Messagerie client ↔ personnel par demande, et dernier e-mail envoyé par destinataire (ajout 09/12/2026, plan A3) | Oui (pièces jointes non utilisées) |
 | `company` | Sociétés d'un utilisateur | Partiellement (créée automatiquement à la souscription) |
 | `invoice`, `invoice_counter` | Reçus des paiements approuvés, numérotés `LDB-AAAA-NNNNNN` par année (ajout 09/12/2026, plan A2) | Oui |
 | `payment` | Transactions FedaPay | Oui (abonnements uniquement) |
@@ -220,7 +221,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 3. Le webhook `/api/webhooks/fedapay` vérifie la signature, le montant, la devise, puis `processPaymentSuccess` passe le paiement en `approved`, active l'abonnement, émet le reçu (`lib/invoices.ts`, même transaction) et envoie un e-mail. Reçu PDF à la demande : `/api/invoices/[id]`.
 
 ### 5.4 Rétention des données (cron quotidien)
-`/api/cron/data-retention` (protégé par `CRON_SECRET`) : supprime les pièces et les documents finaux des demandes clôturées depuis 5 ans, anonymise les comptes inactifs depuis 3 ans, supprime les paiements de plus de 10 ans (et leur reçu, en cascade), en respectant `legalHold`. Traite **au plus 500 éléments par catégorie et par jour**.
+`/api/cron/data-retention` (protégé par `CRON_SECRET`) : supprime les pièces, les documents finaux et les messages des demandes clôturées depuis 5 ans, anonymise les comptes inactifs depuis 3 ans, supprime les paiements de plus de 10 ans (et leur reçu, en cascade), en respectant `legalHold`. Traite **au plus 500 éléments par catégorie et par jour**.
 
 ---
 

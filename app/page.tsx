@@ -3,8 +3,8 @@ import Image from "next/image"
 import { ShieldCheck, Clock, FileCheck2, UserPlus, Send, BadgeCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SiteHeader } from "@/components/site-header"
+import { SiteFooter } from "@/components/site-footer"
 import { ServiceCard } from "@/components/service-card"
-import { Logo } from "@/components/brand"
 import { getActiveDocumentTypes } from "@/lib/queries"
 
 export const dynamic = "force-dynamic"
@@ -155,12 +155,7 @@ export default async function HomePage() {
         </section>
       </main>
 
-      <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-muted-foreground md:flex-row">
-          <Logo className="text-base" />
-          <p>© {new Date().getFullYear()} LegalDoc BJ. Tous droits réservés.</p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   )
 }

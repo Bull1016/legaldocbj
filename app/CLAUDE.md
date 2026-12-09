@@ -6,9 +6,9 @@ Chargé quand on touche à `app/`. Sous-dossiers ayant leurs propres règles : [
 
 ## Zones
 
-- `admin/` : back-office (layout : agent ou admin **avec 2FA**) — demandes, conseils, utilisateurs, démarches, modèles, articles, journal d'audit.
+- `admin/` : back-office (layout : agent ou admin **avec 2FA**) — demandes, messages clients, conseils, utilisateurs, démarches, modèles, articles, journal d'audit.
 - `compte/securite` : activation 2FA (obligatoire pour le personnel).
-- `dashboard/` : espace client (layout : client ; le personnel est redirigé vers `/admin`) — demandes (+ modifier), conseils, entreprise, abonnement, `paiement/[reference]` (retour FedaPay).
+- `dashboard/` : espace client (layout : client ; le personnel est redirigé vers `/admin`) — demandes (+ modifier), messages, conseils, entreprise, abonnement, `paiement/[reference]` (retour FedaPay).
 - Le reste : pages publiques (`services/[slug]`, `abonnements`, `ressources`, `simulateur`, …).
 
 ## Flux de données

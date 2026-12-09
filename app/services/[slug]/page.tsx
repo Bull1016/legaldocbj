@@ -4,6 +4,7 @@ import { ArrowLeft, FileText, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { SiteHeader } from "@/components/site-header"
+import { WhatsAppButton } from "@/components/whatsapp-button"
 import { getDocumentTypeBySlug, getFieldsForDocumentType } from "@/lib/queries"
 import { getSessionUser } from "@/lib/session"
 import { formatPrice, FIELD_TYPES } from "@/lib/status"
@@ -88,6 +89,7 @@ export default async function ServiceDetailPage({
           <Button size="lg" nativeButton={false} render={<Link href={cta} />}>
             Démarrer cette demande
           </Button>
+          <WhatsAppButton size="lg" topic={service.name} label="Une question ? WhatsApp" />
           {!user && (
             <p className="text-sm text-muted-foreground">
               Vous avez déjà un compte ?{" "}

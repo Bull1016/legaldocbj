@@ -18,6 +18,7 @@ import {
   payment,
   request,
   requestDeliverable,
+  requestMessage,
   requestValue,
   session,
   twoFactor,
@@ -95,6 +96,20 @@ async function run(incomingRequest: Request) {
     await db.delete(requestDeliverable).where(inArray(requestDeliverable.id, removableDeliverableIds))
   }
 
+  // Messages des demandes clôturées depuis 5 ans : même règle que les pièces (pas de blob en V1).
+  const expiredMessageRequests = db
+    .select({ id: request.id })
+    .from(request)
+    .where(and(
+      lte(request.updatedAt, documentCutoff),
+      inArray(request.status, ["completed", "rejected"]),
+      eq(request.legalHold, false)
+    ))
+  const deletedMessages = await db
+    .delete(requestMessage)
+    .where(inArray(requestMessage.requestId, expiredMessageRequests))
+    .returning({ id: requestMessage.id })
+
   const inactiveUsers = await db
     .selectDistinct({ id: user.id, email: user.email })
     .from(user)
@@ -149,6 +164,7 @@ async function run(incomingRequest: Request) {
     details: {
       requestValuesDeleted: removableValueIds.length,
       deliverablesDeleted: removableDeliverableIds.length,
+      messagesDeleted: deletedMessages.length,
       accountsAnonymized: inactiveUsers.length,
       paymentsDeleted: expiredPayments.length,
     },
@@ -157,6 +173,7 @@ async function run(incomingRequest: Request) {
   return NextResponse.json({
     requestValuesDeleted: removableValueIds.length,
     deliverablesDeleted: removableDeliverableIds.length,
+    messagesDeleted: deletedMessages.length,
     accountsAnonymized: inactiveUsers.length,
     paymentsDeleted: expiredPayments.length,
   })

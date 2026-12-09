@@ -173,7 +173,7 @@ Reste à faire avant de cocher ✅ :
 - [ ] Ouvrir la PR et obtenir une CI verte (dont l'E2E).
 - [ ] e-MECeF dès confirmation de D2 : appel DGI hors transaction, file de reprise (cron).
 
-### A3. Messagerie et contact
+### A3. Messagerie et contact — 🚧 réalisé sur `dev`, PR à ouvrir
 
 **Données** — table `request_message` : `publicId`, `requestId`, `authorId`, `authorRole`, `body` (texte brut, 5 000 caractères max), `attachments` (jsonb de blobs vérifiés), `readByClientAt`, `readByStaffAt`, `createdAt`.
 
@@ -185,6 +185,34 @@ Reste à faire avant de cocher ✅ :
 - Option ultérieure : demande de rappel téléphonique (créneau souhaité) rattachée à un conseil juridique.
 
 **Tests** : un client ne lit ni n'écrit dans la demande d'un autre ; message vide ou trop long refusé.
+
+**Réalisation (09/12/2026)**
+
+Fichiers principaux : `lib/db/schema.ts` + `drizzle/0003_request_message.sql`, `lib/messages.ts`, `app/actions/messages.ts`, `lib/notifications.ts` (`notifyNewRequestMessage`), `components/request-messages.tsx`, `components/conversation-list.tsx`, `components/nav-badges.tsx`, pages `dashboard/messages`, `admin/messages`, `dashboard/demandes/[id]`, `admin/demandes/[id]`, layouts `dashboard` et `admin` ; `lib/contact.ts`, `components/whatsapp-button.tsx`, `components/site-footer.tsx`, `components/site-header.tsx`, `services/[slug]` ; `app/api/cron/data-retention/route.ts`.
+
+Écarts et précisions par rapport au plan :
+- Pas de colonne `authorName` : le nom est relu dans `user` (rien de figé après anonymisation). `authorRole` vaut `client`, `agent` ou `admin` au moment de l'envoi.
+- `attachments` créée (jsonb, `[]`) mais **pas de pièces jointes en V1** : les pièces passent toujours par le formulaire de la demande.
+- L'auteur marque son côté comme lu à l'envoi ; répondre marque aussi comme lus les messages de l'autre partie. Le `readByStaffAt` est partagé par tout le personnel.
+- Messagerie fermée sur un brouillon (pas encore transmis au personnel), ouverte sur tous les autres statuts, terminée et rejetée compris.
+- Anti-abus : 10 messages au plus par auteur et par demande sur 10 minutes.
+- E-mail regroupé : table `request_message_notification` (demande, destinataire, `lastSentAt`), créneau réservé par `INSERT … ON CONFLICT … WHERE` (atomique) ; l'e-mail donne le nombre de non-lus, **jamais le contenu**. Message du personnel → client ; message du client → **agent assigné seulement** (aucun e-mail si la demande n'est pas assignée : elle apparaît dans « Messages clients »).
+- Navigation : entrée « Messages » (client) et « Messages clients » (back-office) avec pastille de non-lus ; pages de liste des conversations.
+- Pas de `createAuditLog` ni de `request_event` par message (le fil est lui-même l'historique).
+- WhatsApp : `NEXT_PUBLIC_WHATSAPP_NUMBER` normalisé (8 à 15 chiffres, sinon bouton masqué), `NEXT_PUBLIC_SUPPORT_HOURS` affiché à côté ; texte prérempli générique ou nom public de la démarche. Bouton dans l'en-tête, le pied de page (nouveau composant `SiteFooter`, utilisé sur l'accueil) et la page démarche. Variables lues au build : redéployer après modification.
+- Rétention : messages des demandes clôturées depuis 5 ans supprimés (même règle que les pièces, sauf `legalHold`).
+- Demande de rappel téléphonique : non faite (option ultérieure).
+
+Tests :
+- Unitaires (`tests/unit/contact.test.ts`) : normalisation du numéro, lien `wa.me` sans donnée personnelle.
+- Intégration (`tests/integration/messages.test.ts`, 17 cas) : envoi client et personnel, intrus / visiteur / agent sans 2FA refusés, message vide ou trop long, brouillon fermé, limite d'envoi, lecture (et refus pour un autre client), compteurs et conversations, e-mails regroupés (30 min, agent assigné seulement), réservation du créneau en concurrence, purge à 5 ans avec `legalHold`.
+- E2E (`tests/e2e/messages.spec.ts`) : client écrit → personnel voit le non-lu et répond → client lit. Non lancé en local (navigateurs Playwright absents) ; parcours vérifié à la main sur une base locale (envoi, pastille, réponse, e-mail en console, bouton WhatsApp).
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer la migration `0003_request_message` (`pnpm db:migrate`).
+- [ ] Renseigner `NEXT_PUBLIC_WHATSAPP_NUMBER` et `NEXT_PUBLIC_SUPPORT_HOURS` (D8) puis redéployer.
+- [ ] Ouvrir la PR et obtenir une CI verte (dont l'E2E).
+- [ ] Plus tard : pièces jointes dans les messages, demande de rappel téléphonique.
 
 ---
 
@@ -361,7 +389,7 @@ Chaque sous-lot n'est fusionné que si :
 | D1–D9 décisions | ✅ tranchées (D2, D7, D8 : infos à fournir) | — | 2026-12-09 |
 | A1 Livrables | 🚧 réalisé sur `dev` (`542d66f`) : migration à appliquer, PR et E2E du dépôt réel à faire | — | 2026-12-09 |
 | A2 Factures | 🚧 réalisé sur `dev` : migration à appliquer, `COMPANY_*` à renseigner, PR et E2E à faire ; e-MECeF en attente de D2 | — | 2026-12-09 |
-| A3 Messagerie, WhatsApp | ⏳ | — | — |
+| A3 Messagerie, WhatsApp | 🚧 réalisé sur `dev` : migration à appliquer, numéro WhatsApp à fournir (D8), PR et E2E à faire | — | 2026-12-09 |
 | B Moteur de questionnaire | ⏳ | — | — |
 | C Parcours sans compte | ⏳ | — | — |
 | D Formules et frais | ⏳ | — | — |
