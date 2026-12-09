@@ -178,6 +178,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 | `request_event` | Historique d'une demande | Oui |
 | `request_deliverable` | Documents finaux livrés au client (ajout 09/12/2026, plan A1) | Oui |
 | `company` | Sociétés d'un utilisateur | Partiellement (créée automatiquement à la souscription) |
+| `invoice`, `invoice_counter` | Reçus des paiements approuvés, numérotés `LDB-AAAA-NNNNNN` par année (ajout 09/12/2026, plan A2) | Oui |
 | `payment` | Transactions FedaPay | Oui (abonnements uniquement) |
 | `subscription` | Abonnements | Oui (sans gestion d'échéance) |
 | `audit_log` | Journal d'audit | Partiellement (paiement, accès document, cron) |
@@ -216,10 +217,10 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 ### 5.3 Abonnement et paiement
 1. `/abonnements` → `createSubscriptionPaymentAction(plan)` : verrou consultatif Postgres, création de la société et de l'abonnement `pending`, puis création de la transaction FedaPay **dans la même transaction SQL**.
 2. Redirection vers l'URL FedaPay (ou, en sandbox sans clé, vers la page de simulation `/dashboard/paiement/[ref]?simulated=true`).
-3. Le webhook `/api/webhooks/fedapay` vérifie la signature, le montant, la devise, puis `processPaymentSuccess` passe le paiement en `approved`, active l'abonnement et envoie un e-mail.
+3. Le webhook `/api/webhooks/fedapay` vérifie la signature, le montant, la devise, puis `processPaymentSuccess` passe le paiement en `approved`, active l'abonnement, émet le reçu (`lib/invoices.ts`, même transaction) et envoie un e-mail. Reçu PDF à la demande : `/api/invoices/[id]`.
 
 ### 5.4 Rétention des données (cron quotidien)
-`/api/cron/data-retention` (protégé par `CRON_SECRET`) : supprime les pièces et les documents finaux des demandes clôturées depuis 5 ans, anonymise les comptes inactifs depuis 3 ans, supprime les paiements de plus de 10 ans, en respectant `legalHold`. Traite **au plus 500 éléments par catégorie et par jour**.
+`/api/cron/data-retention` (protégé par `CRON_SECRET`) : supprime les pièces et les documents finaux des demandes clôturées depuis 5 ans, anonymise les comptes inactifs depuis 3 ans, supprime les paiements de plus de 10 ans (et leur reçu, en cascade), en respectant `legalHold`. Traite **au plus 500 éléments par catégorie et par jour**.
 
 ---
 

@@ -3,6 +3,7 @@ import "server-only"
 import { db } from "@/lib/db"
 import { documentType, payment, request, requestEvent, subscription, user } from "@/lib/db/schema"
 import { createAuditLog } from "@/lib/audit"
+import { issueInvoiceForPayment } from "@/lib/invoices"
 import { logger } from "@/lib/logger"
 import { notifyPaymentConfirmed } from "@/lib/notifications"
 import { SUBSCRIPTION_PERIOD_DAYS, addDays } from "@/lib/plans"
@@ -380,7 +381,7 @@ export async function processPaymentSuccess({
     }
 
     const now = new Date()
-    await tx
+    const [approvedPayment] = await tx
       .update(payment)
       .set({
         status: "approved",
@@ -389,6 +390,7 @@ export async function processPaymentSuccess({
         updatedAt: now,
       })
       .where(eq(payment.id, existingPayment.id))
+      .returning()
 
     let requestPublicId: string | null = null
     if (existingPayment.requestId) {
@@ -440,6 +442,9 @@ export async function processPaymentSuccess({
       }
     }
 
+    // Reçu émis dans la même transaction : pas de paiement approuvé sans reçu.
+    const issued = await issueInvoiceForPayment(tx, approvedPayment, now)
+
     await createAuditLog(
       {
         actorId: existingPayment.userId,
@@ -447,7 +452,12 @@ export async function processPaymentSuccess({
         action: "PAYMENT_APPROVED",
         entityType: "payment",
         entityId: existingPayment.id,
-        details: { reference, amount: existingPayment.amount, previousStatus: existingPayment.status },
+        details: {
+          reference,
+          amount: existingPayment.amount,
+          previousStatus: existingPayment.status,
+          invoiceNumber: issued.number,
+        },
       },
       tx
     )

@@ -14,6 +14,9 @@ Chargé quand on touche à `lib/`. Base de données : [`lib/db/CLAUDE.md`](db/CL
 | `roles.ts` | RBAC `admin \| agent \| client`, `hasPermission` / `isStaff` / `isAdmin` |
 | `status.ts` | Statuts, transitions (`STAFF_STATUS_TRANSITIONS`, `canStaffTransition`), types de champs, `formatPrice` |
 | `fedapay.ts` | `createFedaPayTransaction` (HTTP hors transaction SQL), `startRequestPayment`, `syncPaymentWithFedaPay`, `processPaymentSuccess` (idempotent) |
+| `invoices.ts` | `issueInvoiceForPayment` (dans la transaction du paiement, idempotent), `issueMissingInvoices` (rattrapage du cron quotidien) |
+| `invoice-format.ts` / `invoice-pdf.ts` | Numérotation, extraction de la TVA ; PDF du reçu (pdf-lib) |
+| `company-info.ts` | Coordonnées de LegalDoc BJ émettrice des reçus et taux de TVA (`COMPANY_*`, `INVOICE_VAT_RATE`) |
 | `fedapay-webhook.ts` | Vérification HMAC de la signature webhook |
 | `plans.ts` | Offres d'abonnement (source unique des prix), durée 30 jours |
 | `notifications.ts` | E-mails transactionnels (échappés, envoyés après commit) |
@@ -33,6 +36,7 @@ Les helpers serveur portent `import "server-only"`. Erreur serveur non gérée :
 - **Livraison** : le personnel dépose les documents finaux (`app/actions/deliverables.ts`). Passer une demande à `completed` exige au moins un document non retiré, sauf « Terminée sans document » avec motif ; le dernier document d'une demande terminée ne peut pas être retiré. Le client est prévenu (`notifyDeliverableAvailable`) à la clôture avec documents ou à l'ajout sur une demande déjà terminée.
 - **Paiement à la soumission** : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
 - **FedaPay** : `callback_url` = page de retour client ; le webhook se configure dans le tableau de bord FedaPay et fait foi (signature, montant, devise → `processPaymentSuccess` ou `markPaymentFailed`). Paiement simulé : `isSimulatedPaymentAllowed()` (sandbox, sans clé, hors production).
+- **Reçus** (décision D2) : chaque paiement approuvé reçoit un reçu dans la **même transaction** que `processPaymentSuccess` (unicité sur `paymentId`, numéro `LDB-AAAA-NNNNNN` tiré de `invoice_counter` sans trou ni doublon, année à l'heure de Porto-Novo). Les montants encaissés sont TTC ; la TVA (`INVOICE_VAT_RATE`, 0 tant que l'assujettissement n'est pas confirmé) en est extraite. Client et émetteur sont figés dans le reçu (pièce comptable, conservée 10 ans même après anonymisation du compte). Colonnes e-MECeF (`mecefCode`, `mecefQrCode`, `mecefSignedAt`) prêtes, non utilisées.
 - **Abonnement** : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
 - **Montants** : entiers en XOF, affichés avec `formatPrice`.
 - **Rétention** : voir [`app/api/CLAUDE.md`](../app/api/CLAUDE.md) (crons).
@@ -45,6 +49,7 @@ Modèle : `.env.exemple` (ne jamais commiter `.env`).
 - Indispensables : `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL` (callback FedaPay), `BLOB_READ_WRITE_TOKEN`, `FEDAPAY_ENVIRONMENT` (`sandbox` | `live`), `FEDAPAY_WEBHOOK_SECRET`, `CRON_SECRET`.
 - Indispensables en production : `RESEND_API_KEY`, `EMAIL_FROM`. Sans `RESEND_API_KEY`, les e-mails sont écrits dans la console du serveur avec leurs liens.
 - Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `ALERT_EMAIL`, `STAFF_2FA_OPTIONAL=true` (dev uniquement).
+- Reçus (facultatives, à renseigner en production) : `COMPANY_LEGAL_NAME`, `COMPANY_RCCM`, `COMPANY_IFU`, `COMPANY_ADDRESS`, `COMPANY_EMAIL`, `COMPANY_PHONE`, `INVOICE_VAT_RATE` (entier, %).
 - Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
 
 ## Pièges

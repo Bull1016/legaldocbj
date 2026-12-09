@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { parsePublicId } from "@/lib/public-id"
-import { ArrowLeft, FileCheck2, FileText, Download } from "lucide-react"
+import { ArrowLeft, FileCheck2, FileText, Download, Receipt } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { DashboardShell } from "@/components/dashboard-shell"
@@ -28,7 +28,7 @@ export default async function RequestDetailPage({
   const detail = await getMyRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, values, events, fields, deliverables } = detail
+  const { request: req, documentType, values, events, fields, deliverables, invoices } = detail
   const fieldLabel = (fieldId: number, key: string) => fields.find((f) => f.id === fieldId)?.label ?? key
   const canSubmit = req.status === "draft" || req.status === "need_info"
   const price = documentType?.price ?? 0
@@ -71,6 +71,22 @@ export default async function RequestDetailPage({
           <StatusBadge status={req.status} />
         </div>
       </div>
+
+      {invoices.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1" aria-label="Reçus de paiement">
+          {invoices.map((inv) => (
+            <li key={inv.id}>
+              <a
+                href={`/api/invoices/${inv.id}`}
+                className="inline-flex items-center gap-1.5 text-sm text-primary underline underline-offset-2"
+              >
+                <Receipt className="h-4 w-4" aria-hidden="true" />
+                Reçu {inv.number} ({formatPrice(inv.total)})
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {canSubmit && (
         <Card className="mt-6 flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning/5 p-4">

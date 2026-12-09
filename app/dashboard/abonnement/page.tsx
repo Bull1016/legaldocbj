@@ -1,12 +1,12 @@
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { CreditCard } from "lucide-react"
+import { CreditCard, Download, Receipt } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { buttonVariants } from "@/components/ui/button"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { clientNav } from "@/components/client-nav"
 import { SubscriptionActions } from "@/components/subscription-actions"
-import { getMySubscription } from "@/lib/queries"
+import { getMyInvoices, getMySubscription } from "@/lib/queries"
 import { getSessionUser } from "@/lib/session"
 import { getPlan } from "@/lib/plans"
 import { formatPrice } from "@/lib/status"
@@ -25,7 +25,7 @@ function daysUntil(date: Date) {
 export default async function MySubscriptionPage() {
   const user = await getSessionUser()
   if (!user) redirect("/sign-in?next=/dashboard/abonnement")
-  const { current, payments } = await getMySubscription()
+  const [{ current, payments }, invoices] = await Promise.all([getMySubscription(), getMyInvoices()])
   const plan = current ? getPlan(current.plan) : undefined
   const daysLeft = current?.endDate ? daysUntil(current.endDate) : null
 
@@ -91,6 +91,45 @@ export default async function MySubscriptionPage() {
             ))}
           </Card>
         </>
+      )}
+
+      <h3 className="mb-3 mt-8 font-serif text-lg font-semibold">Mes reçus</h3>
+      {invoices.length === 0 ? (
+        <Card className="p-5 text-sm text-muted-foreground">
+          Aucun reçu pour l&apos;instant. Un reçu est émis automatiquement pour chaque paiement validé (démarches et
+          abonnements).
+        </Card>
+      ) : (
+        <Card className="divide-y divide-border p-0">
+          {invoices.map((inv) => (
+            <div key={inv.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm">
+              <Receipt className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">
+                  {inv.requestPublicId ? (
+                    <Link href={`/dashboard/demandes/${inv.requestPublicId}`} className="hover:underline">
+                      {inv.label}
+                    </Link>
+                  ) : (
+                    inv.label
+                  )}
+                </p>
+                <p className="font-mono text-xs text-muted-foreground">
+                  {inv.number} · {inv.issuedAt.toLocaleDateString("fr-FR")}
+                </p>
+              </div>
+              <span className="font-medium">{formatPrice(inv.total)}</span>
+              <a
+                href={`/api/invoices/${inv.id}`}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                PDF
+                <span className="sr-only"> du reçu {inv.number}</span>
+              </a>
+            </div>
+          ))}
+        </Card>
       )}
     </DashboardShell>
   )

@@ -1,9 +1,17 @@
 import { db } from "@/lib/db"
 import "server-only"
 
-import { company, documentType, documentField, legalAdvice, obligation, payment, request, requestDeliverable, requestEvent, requestValue, subscription } from "@/lib/db/schema"
+import { company, documentType, documentField, invoice, legalAdvice, obligation, payment, request, requestDeliverable, requestEvent, requestValue, subscription } from "@/lib/db/schema"
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 import { requireUser } from "@/lib/session"
+
+// Colonnes d'un reçu dans les listes : UUID public, jamais l'id interne.
+const invoiceListColumns = {
+  id: invoice.publicId,
+  number: invoice.number,
+  total: invoice.total,
+  issuedAt: invoice.issuedAt,
+}
 
 // Public: list active document types (the service catalogue).
 export async function getActiveDocumentTypes() {
@@ -62,7 +70,7 @@ export async function getMyRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], values, events, fields, deliverables] = await Promise.all([
+  const [[docType], values, events, fields, deliverables, invoices] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db.select().from(requestValue).where(eq(requestValue.requestId, id)),
     db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
@@ -84,9 +92,14 @@ export async function getMyRequestDetail(publicId: string) {
       .from(requestDeliverable)
       .where(and(eq(requestDeliverable.requestId, id), isNull(requestDeliverable.archivedAt)))
       .orderBy(asc(requestDeliverable.createdAt), asc(requestDeliverable.id)),
+    db
+      .select(invoiceListColumns)
+      .from(invoice)
+      .where(and(eq(invoice.requestId, id), eq(invoice.userId, user.id)))
+      .orderBy(desc(invoice.issuedAt)),
   ])
 
-  return { request: req, documentType: docType, values, events, fields, deliverables }
+  return { request: req, documentType: docType, values, events, fields, deliverables, invoices }
 }
 
 export async function getMyLegalAdvice() {
@@ -114,6 +127,19 @@ export async function getMyLegalAdviceDetail(publicId: string) {
     .where(and(eq(legalAdvice.publicId, publicId), eq(legalAdvice.userId, user.id)))
     .limit(1)
   return row ?? null
+}
+
+/** Reçus de l'utilisateur connecté (démarches et abonnements), du plus récent au plus ancien. */
+export async function getMyInvoices() {
+  const user = await requireUser()
+  const rows = await db
+    .select({ ...invoiceListColumns, lines: invoice.lines, requestPublicId: request.publicId })
+    .from(invoice)
+    .leftJoin(request, eq(request.id, invoice.requestId))
+    .where(eq(invoice.userId, user.id))
+    .orderBy(desc(invoice.issuedAt))
+    .limit(50)
+  return rows.map(({ lines, ...row }) => ({ ...row, label: lines[0]?.label ?? "Paiement" }))
 }
 
 /** Abonnement courant (actif, sinon en attente) et historique des paiements. */

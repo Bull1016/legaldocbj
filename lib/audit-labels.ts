@@ -10,6 +10,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   DELIVERABLE_ARCHIVED: "Document final retiré",
   DELIVERABLE_ACCESSED: "Document final téléchargé",
   PAYMENT_APPROVED: "Paiement validé",
+  INVOICE_ACCESSED: "Reçu téléchargé",
   PAYMENT_INITIALIZATION_EXPIRED: "Paiement abandonné (expiré)",
   PAYMENT_CANCELED_PRICE_CHANGED: "Paiement annulé (prix modifié)",
   LEGAL_ADVICE_ASSIGNED: "Question juridique assignée",

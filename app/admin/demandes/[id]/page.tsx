@@ -2,10 +2,11 @@ import { getStaffPageUser } from "@/lib/authz"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { parsePublicId } from "@/lib/public-id"
-import { ArrowLeft, FileText, Download, User, Mail, Calendar, HelpCircle } from "lucide-react"
+import { ArrowLeft, FileText, Download, User, Mail, Calendar, HelpCircle, Receipt } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/status-badge"
+import { formatPrice } from "@/lib/status"
 import { adminGetRequestDetail, staffGetDocumentFields } from "@/lib/admin-queries"
 import { RequestAdminControls } from "@/components/request-admin-controls"
 import { RequestDeliverablesAdmin } from "@/components/request-deliverables-admin"
@@ -24,7 +25,7 @@ export default async function AdminRequestDetailPage({
   const detail = await adminGetRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, client, values, events, assignees, deliverables } = detail
+  const { request: req, documentType, client, values, events, assignees, deliverables, invoices } = detail
   const fields = await staffGetDocumentFields(req.documentTypeId)
 
   const getFieldLabel = (fieldId: number, key: string) =>
@@ -65,6 +66,21 @@ export default async function AdminRequestDetailPage({
             <StatusBadge status={req.status} />
           </div>
         </div>
+        {invoices.length > 0 && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Reçus de paiement">
+            {invoices.map((inv) => (
+              <li key={inv.id}>
+                <a
+                  href={`/api/invoices/${inv.id}`}
+                  className="inline-flex items-center gap-1.5 text-sm text-primary underline underline-offset-2"
+                >
+                  <Receipt className="h-4 w-4" aria-hidden="true" />
+                  Reçu {inv.number} ({formatPrice(inv.total)})
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">

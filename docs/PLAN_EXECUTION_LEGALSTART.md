@@ -131,7 +131,7 @@ Reste à faire avant de cocher ✅ :
 - [ ] Ouvrir la PR `dev` → `main` et obtenir une CI verte (dont l'E2E, non lancé en local faute de navigateurs Playwright).
 - [ ] E2E « agent dépose → client télécharge » avec un jeton Vercel Blob de test.
 
-### A2. Factures et reçus
+### A2. Factures et reçus — 🚧 réalisé sur `dev`, PR à ouvrir
 
 **Objectif** : un document de paiement téléchargeable pour chaque paiement approuvé (demande ou abonnement).
 
@@ -145,6 +145,33 @@ Reste à faire avant de cocher ✅ :
 - Si D2 = e-MECeF : appel de l'API DGI **hors transaction**, stocker le code MECeF et le QR code, file de reprise en cas d'échec (cron).
 
 **Tests** : numérotation sans trou ni doublon en concurrence, idempotence du webhook rejoué, accès refusé à un autre client.
+
+**Réalisation (09/12/2026)**
+
+Fichiers principaux : `lib/db/schema.ts` + `drizzle/0002_invoice.sql`, `lib/invoices.ts`, `lib/invoice-format.ts`, `lib/invoice-pdf.ts`, `lib/company-info.ts`, `lib/fedapay.ts` (`processPaymentSuccess`), `app/api/invoices/[id]/route.ts`, `app/api/cron/daily/route.ts`, `lib/queries.ts`, `lib/admin-queries.ts`, pages `dashboard/abonnement`, `dashboard/demandes/[id]`, `admin/demandes` et `admin/demandes/[id]`.
+
+Écarts et précisions par rapport au plan :
+- Document intitulé **« Reçu »** (D2 V1) ; table `invoice` comme prévu. Pied de page : « ne constitue pas une facture normalisée e-MECeF » tant que `mecefCode` est vide.
+- Colonnes en plus : `requestId` / `subscriptionId` (liens directs), `customerAddress`, `issuer` (jsonb, coordonnées de l'émetteur figées à l'émission), `taxRate`, `currency`, `paymentReference`, `paymentMode`, `paidAt`, `mecefSignedAt`.
+- Compteur : `INSERT … ON CONFLICT (year) DO UPDATE SET last = last + 1 RETURNING` dans la transaction du paiement (verrou de ligne équivalent au `SELECT … FOR UPDATE`, et sûr pour le premier numéro de l'année). Année calculée à l'heure de Porto-Novo.
+- Montants TTC : `total` = montant encaissé ; avec `INVOICE_VAT_RATE` > 0, la TVA en est extraite (arrondi au franc). Taux à 0 en attendant le comptable.
+- Une ligne par reçu pour l'instant (« Honoraires – démarche (demande réf.) » ou « Abonnement – 30 jours ») ; le détail honoraires / frais légaux / options viendra avec le lot D.
+- Accès au PDF : client payeur **ou personnel** (agents compris, pour la colonne du back-office) ; 404 pour un autre client. Journalisé `INVOICE_ACCESSED`.
+- Rattrapage : la tâche quotidienne émet les reçus manquants des paiements déjà approuvés (`issueMissingInvoices`), donc les paiements antérieurs à A2 reçoivent leur reçu au premier passage du cron.
+- Rétention : le reçu est supprimé avec son paiement (cascade) au bout de 10 ans, sauf `legalHold`. Il garde son instantané client même après anonymisation du compte (pièce comptable).
+- Pas d'e-mail dédié : l'e-mail de confirmation de paiement reste inchangé (le reçu est dans l'espace client).
+- e-MECeF non branché (D2 en attente) : colonnes prêtes, ni appel DGI ni file de reprise.
+
+Tests :
+- Unitaires (`tests/unit/invoices.test.ts`) : format du numéro, année au fuseau du Bénin, extraction de la TVA, génération du PDF (caractères hors police).
+- Intégration (`tests/integration/invoices.test.ts`, 12 cas) : émission et instantané, webhook rejoué, montant incohérent sans numéro consommé, 8 paiements validés deux fois en parallèle → numéros 1 à 8 sans trou ni doublon, reçu d'abonnement, TVA, téléchargement (payeur, intrus, visiteur, agent, id invalide), « Mes reçus », rattrapage du cron, purge à 10 ans avec `legalHold`.
+- E2E (`tests/e2e/request-flow.spec.ts`) : lien du reçu après paiement simulé, PDF servi, liste « Mes reçus ». Non lancé en local (navigateurs Playwright absents) ; parcours vérifié à la main dans le navigateur sur une base locale.
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer la migration `0002_invoice` (`pnpm db:migrate`), puis laisser passer le cron quotidien pour émettre les reçus des paiements existants.
+- [ ] Renseigner `COMPANY_*` en production ; confirmer la TVA avec le comptable (`INVOICE_VAT_RATE`).
+- [ ] Ouvrir la PR et obtenir une CI verte (dont l'E2E).
+- [ ] e-MECeF dès confirmation de D2 : appel DGI hors transaction, file de reprise (cron).
 
 ### A3. Messagerie et contact
 
@@ -333,7 +360,7 @@ Chaque sous-lot n'est fusionné que si :
 |---|---|---|---|
 | D1–D9 décisions | ✅ tranchées (D2, D7, D8 : infos à fournir) | — | 2026-12-09 |
 | A1 Livrables | 🚧 réalisé sur `dev` (`542d66f`) : migration à appliquer, PR et E2E du dépôt réel à faire | — | 2026-12-09 |
-| A2 Factures | ⏳ | — | — |
+| A2 Factures | 🚧 réalisé sur `dev` : migration à appliquer, `COMPANY_*` à renseigner, PR et E2E à faire ; e-MECeF en attente de D2 | — | 2026-12-09 |
 | A3 Messagerie, WhatsApp | ⏳ | — | — |
 | B Moteur de questionnaire | ⏳ | — | — |
 | C Parcours sans compte | ⏳ | — | — |

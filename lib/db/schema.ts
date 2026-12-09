@@ -343,6 +343,81 @@ export const payment = pgTable(
   ]
 )
 
+// Compteur des numéros de reçu, un par année : incrémenté dans la transaction du
+// paiement (verrou de ligne), donc sans trou ni doublon.
+export const invoiceCounter = pgTable("invoice_counter", {
+  year: integer("year").primaryKey(),
+  last: integer("last").notNull().default(0),
+})
+
+/** Ligne d'un reçu. Montants en XOF, tels qu'encaissés (TTC). */
+export type InvoiceLine = {
+  kind: "service" | "legal_fee" | "option" | "subscription"
+  label: string
+  quantity: number
+  unitAmount: number
+  amount: number
+}
+
+/** Coordonnées de l'émetteur, figées au moment de l'émission. */
+export type InvoiceIssuer = {
+  legalName: string
+  rccm: string | null
+  ifu: string | null
+  address: string | null
+  email: string | null
+  phone: string | null
+}
+
+// Reçu (puis facture normalisée e-MECeF, décision D2) émis pour chaque paiement approuvé.
+// Pièce comptable : les données client sont un instantané, jamais relues ensuite.
+export const invoice = pgTable(
+  "invoice",
+  {
+    id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    number: text("number").notNull().unique(), // LDB-2026-000123
+    // Supprimé avec le paiement par la tâche de conservation (10 ans).
+    paymentId: integer("paymentId")
+      .notNull()
+      .unique()
+      .references(() => payment.id, { onDelete: "cascade" }),
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id),
+    requestId: integer("requestId").references(() => request.id, { onDelete: "set null" }),
+    subscriptionId: integer("subscriptionId").references(() => subscription.id, { onDelete: "set null" }),
+    customerName: text("customerName").notNull(),
+    customerEmail: text("customerEmail").notNull(),
+    customerCompany: text("customerCompany"),
+    customerIfu: text("customerIfu"),
+    customerAddress: text("customerAddress"),
+    issuer: jsonb("issuer").$type<InvoiceIssuer>().notNull(),
+    lines: jsonb("lines").$type<InvoiceLine[]>().notNull(),
+    currency: text("currency").notNull().default("XOF"),
+    subtotal: integer("subtotal").notNull(), // hors taxes
+    taxRate: integer("taxRate").notNull().default(0), // pourcentage (18 = TVA 18 %)
+    taxAmount: integer("taxAmount").notNull().default(0),
+    total: integer("total").notNull(), // = montant encaissé
+    paymentReference: text("paymentReference").notNull(),
+    paymentMode: text("paymentMode"),
+    paidAt: timestamp("paidAt").notNull(),
+    issuedAt: timestamp("issuedAt").notNull().defaultNow(),
+    // e-MECeF (DGI) : renseignés quand la facture normalisée sera activée (D2).
+    mecefCode: text("mecefCode"),
+    mecefQrCode: text("mecefQrCode"),
+    mecefSignedAt: timestamp("mecefSignedAt"),
+  },
+  (table) => [
+    index("invoice_user_id_idx").on(table.userId),
+    index("invoice_request_id_idx").on(table.requestId),
+    index("invoice_subscription_id_idx").on(table.subscriptionId),
+    check("invoice_amounts_check", sql`${table.subtotal} >= 0 and ${table.taxAmount} >= 0 and ${table.total} = ${table.subtotal} + ${table.taxAmount}`),
+    check("invoice_tax_rate_check", sql`${table.taxRate} >= 0 and ${table.taxRate} <= 100`),
+  ]
+)
+
 // Audit log for security & compliance
 export const auditLog = pgTable(
   "audit_log",

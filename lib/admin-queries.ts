@@ -2,7 +2,7 @@ import "server-only"
 
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/lib/db"
-import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestDeliverable, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
+import { auditLog, documentField, documentType, invoice, legalAdvice, legalTemplate, request, requestDeliverable, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
 import { alias } from "drizzle-orm/pg-core"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import type { CategoryDomain } from "@/lib/categories"
@@ -51,6 +51,8 @@ export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limi
       clientName: user.name,
       clientEmail: user.email,
       assignedToId: request.assignedTo,
+      // Dernier reçu émis pour la demande (UUID public), s'il y en a un.
+      invoiceId: sql<string | null>`(select ${invoice.publicId} from ${invoice} where ${invoice.requestId} = ${request.id} order by ${invoice.issuedAt} desc limit 1)`,
     })
     .from(request)
     .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
@@ -73,7 +75,7 @@ export async function adminGetRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], [client], values, events, assignees, deliverables] = await Promise.all([
+  const [[docType], [client], values, events, assignees, deliverables, invoices] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db
       .select({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt })
@@ -103,9 +105,14 @@ export async function adminGetRequestDetail(publicId: string) {
       .leftJoin(user, eq(user.id, requestDeliverable.uploadedBy))
       .where(eq(requestDeliverable.requestId, id))
       .orderBy(asc(requestDeliverable.createdAt), asc(requestDeliverable.id)),
+    db
+      .select({ id: invoice.publicId, number: invoice.number, total: invoice.total, issuedAt: invoice.issuedAt })
+      .from(invoice)
+      .where(eq(invoice.requestId, id))
+      .orderBy(desc(invoice.issuedAt)),
   ])
 
-  return { request: req, documentType: docType, client, values, events, assignees, deliverables }
+  return { request: req, documentType: docType, client, values, events, assignees, deliverables, invoices }
 }
 
 /** Tous les champs d'une démarche, archivés compris (pour afficher l'historique). */
