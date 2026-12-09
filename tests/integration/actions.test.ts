@@ -135,7 +135,8 @@ describe("back-office", () => {
 
     expect((await adminUpdateRequestStatus(req.publicId, "completed", "")).ok).toBe(false)
     expect((await adminUpdateRequestStatus(req.publicId, "in_review", "")).ok).toBe(true)
-    expect((await adminUpdateRequestStatus(req.publicId, "completed", "Terminé")).ok).toBe(true)
+    // Sans document final, « Terminée » exige la clôture explicite « sans document » (voir deliverables.test.ts).
+    expect((await adminUpdateRequestStatus(req.publicId, "completed", "Remis au guichet", { withoutDocument: true })).ok).toBe(true)
     expect((await adminUpdateRequestStatus(req.publicId, "in_review", "")).ok).toBe(false)
   })
 

@@ -2,7 +2,7 @@ import "server-only"
 
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import { db } from "@/lib/db"
-import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
+import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestDeliverable, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
 import { alias } from "drizzle-orm/pg-core"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import type { CategoryDomain } from "@/lib/categories"
@@ -73,7 +73,7 @@ export async function adminGetRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], [client], values, events, assignees] = await Promise.all([
+  const [[docType], [client], values, events, assignees, deliverables] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db
       .select({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt })
@@ -87,9 +87,25 @@ export async function adminGetRequestDetail(publicId: string) {
       .from(user)
       .where(inArray(user.role, ["admin", "agent"]))
       .orderBy(asc(user.name)),
+    // Archivés compris (affichés comme retirés) ; jamais l'URL du blob ni l'id interne.
+    db
+      .select({
+        id: requestDeliverable.publicId,
+        label: requestDeliverable.label,
+        fileName: requestDeliverable.fileName,
+        contentType: requestDeliverable.contentType,
+        size: requestDeliverable.size,
+        createdAt: requestDeliverable.createdAt,
+        archivedAt: requestDeliverable.archivedAt,
+        uploadedByName: user.name,
+      })
+      .from(requestDeliverable)
+      .leftJoin(user, eq(user.id, requestDeliverable.uploadedBy))
+      .where(eq(requestDeliverable.requestId, id))
+      .orderBy(asc(requestDeliverable.createdAt), asc(requestDeliverable.id)),
   ])
 
-  return { request: req, documentType: docType, client, values, events, assignees }
+  return { request: req, documentType: docType, client, values, events, assignees, deliverables }
 }
 
 /** Tous les champs d'une démarche, archivés compris (pour afficher l'historique). */

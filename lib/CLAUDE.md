@@ -17,7 +17,7 @@ Chargé quand on touche à `lib/`. Base de données : [`lib/db/CLAUDE.md`](db/CL
 | `fedapay-webhook.ts` | Vérification HMAC de la signature webhook |
 | `plans.ts` | Offres d'abonnement (source unique des prix), durée 30 jours |
 | `notifications.ts` | E-mails transactionnels (échappés, envoyés après commit) |
-| `uploads.ts` | Liste blanche des types, propriété des blobs, magic bytes |
+| `uploads.ts` | Listes blanches (pièces client ; documents finaux + DOCX), propriété des blobs, magic bytes |
 | `public-id.ts` | `publicIdSchema` / `parsePublicId` |
 | `categories.ts` / `category-store.ts` | `CATEGORY_DOMAINS`, `resolveCategory` |
 | `audit.ts` | `createAuditLog` |
@@ -30,6 +30,7 @@ Les helpers serveur portent `import "server-only"`. Erreur serveur non gérée :
 
 - **Rôles** : `client` (ses propres demandes), `agent` (traitement, back-office), `admin` (tout, y compris rôles et démarches).
 - **Statuts d'une demande** : `draft → submitted → in_review → need_info ↔ submitted → completed | rejected`.
+- **Livraison** : le personnel dépose les documents finaux (`app/actions/deliverables.ts`). Passer une demande à `completed` exige au moins un document non retiré, sauf « Terminée sans document » avec motif ; le dernier document d'une demande terminée ne peut pas être retiré. Le client est prévenu (`notifyDeliverableAvailable`) à la clôture avec documents ou à l'ajout sur une demande déjà terminée.
 - **Paiement à la soumission** : une démarche payante reste `draft` (paymentStatus `pending`) jusqu'au paiement, puis passe `submitted`. « Infos requises » ne redemande pas de paiement.
 - **FedaPay** : `callback_url` = page de retour client ; le webhook se configure dans le tableau de bord FedaPay et fait foi (signature, montant, devise → `processPaymentSuccess` ou `markPaymentFailed`). Paiement simulé : `isSimulatedPaymentAllowed()` (sandbox, sans clé, hors production).
 - **Abonnement** : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.

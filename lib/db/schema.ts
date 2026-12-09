@@ -256,6 +256,34 @@ export const requestEvent = pgTable(
   (table) => [index("request_event_request_id_idx").on(table.requestId)]
 )
 
+// Documents finaux déposés par le personnel et téléchargés par le client (statuts, RCCM…).
+// Retrait = archivage (archivedAt) : jamais de suppression silencieuse. Le blob vit sous
+// deliverables/{publicId de la demande}/ ; seule la tâche de conservation le supprime.
+export const requestDeliverable = pgTable(
+  "request_deliverable",
+  {
+    id: serial("id").primaryKey(),
+    // Identifiant exposé dans les URL et reçu par les actions (l'id interne reste privé).
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    requestId: integer("requestId")
+      .notNull()
+      .references(() => request.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    fileUrl: text("fileUrl").notNull(),
+    fileName: text("fileName").notNull(),
+    contentType: text("contentType").notNull(),
+    size: integer("size").notNull(),
+    uploadedBy: text("uploadedBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    archivedAt: timestamp("archivedAt"),
+    archivedBy: text("archivedBy").references(() => user.id, { onDelete: "set null" }),
+  },
+  (table) => [
+    index("request_deliverable_request_id_idx").on(table.requestId),
+    check("request_deliverable_size_check", sql`${table.size} >= 0`),
+  ]
+)
+
 // Companies registered or managed on the platform.
 export const company = pgTable(
   "company",

@@ -308,7 +308,7 @@ Chaque sous-lot n'est fusionné que si :
 | Sous-lot | Statut | PR | Date |
 |---|---|---|---|
 | D1–D9 décisions | ✅ tranchées (D2, D7, D8 : infos à fournir) | — | 2026-12-09 |
-| A1 Livrables | ⏳ | — | — |
+| A1 Livrables | ✅ (E2E du dépôt réel à faire avec un jeton Blob de test) | — | 2026-12-09 |
 | A2 Factures | ⏳ | — | — |
 | A3 Messagerie, WhatsApp | ⏳ | — | — |
 | B Moteur de questionnaire | ⏳ | — | — |

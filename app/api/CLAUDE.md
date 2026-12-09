@@ -7,8 +7,8 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 | Route | Rôle |
 |---|---|
 | `auth/[...all]` | Better Auth (config dans `lib/auth.ts`) |
-| `documents/[id]` | Téléchargement authentifié et journalisé, `Content-Disposition: attachment` + CSP `sandbox` |
-| `uploads` | Jeton de téléversement client Vercel Blob (liste blanche de `lib/uploads.ts`) |
+| `documents/[id]` | Téléchargement authentifié et journalisé, `Content-Disposition: attachment` + CSP `sandbox`. Sert les pièces du client (`request_value`) et les documents finaux (`request_deliverable`, non archivés pour le client) au propriétaire ou au personnel |
+| `uploads` | Jeton de téléversement Vercel Blob : `requests/{userId}/` pour le client (PDF/JPEG/PNG), `deliverables/{requestPublicId}/` réservé au personnel avec 2FA (+ DOCX) |
 | `webhooks/fedapay` | Webhook signé (HMAC, `lib/fedapay-webhook.ts`) |
 | `cron/data-retention`, `cron/daily` | Protégées par `CRON_SECRET`, planifiées dans `vercel.json` |
 | `health` | Sonde de disponibilité |
@@ -22,7 +22,7 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 ## Crons
 
 - `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7).
-- `/api/cron/data-retention` : pièces des demandes clôturées supprimées après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans, sauf `legalHold`.
+- `/api/cron/data-retention` : pièces et documents finaux des demandes clôturées supprimés après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans, sauf `legalHold`.
 
 ## Règles
 

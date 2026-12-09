@@ -17,6 +17,7 @@ import {
   account,
   payment,
   request,
+  requestDeliverable,
   requestValue,
   session,
   twoFactor,
@@ -67,6 +68,31 @@ async function run(incomingRequest: Request) {
   }
   if (removableValueIds.length > 0) {
     await db.delete(requestValue).where(inArray(requestValue.id, removableValueIds))
+  }
+
+  // Documents finaux (livrables), archivés compris : même règle que les pièces du client.
+  const expiredDeliverables = await db
+    .select({ id: requestDeliverable.id, fileUrl: requestDeliverable.fileUrl })
+    .from(requestDeliverable)
+    .innerJoin(request, eq(request.id, requestDeliverable.requestId))
+    .where(and(
+      lte(request.updatedAt, documentCutoff),
+      inArray(request.status, ["completed", "rejected"]),
+      eq(request.legalHold, false)
+    ))
+    .limit(BATCH_SIZE)
+
+  const removableDeliverableIds: number[] = []
+  for (const deliverable of expiredDeliverables) {
+    try {
+      await del(deliverable.fileUrl)
+      removableDeliverableIds.push(deliverable.id)
+    } catch (error) {
+      logger.error("Suppression d'un document final arrivé à échéance impossible", { requestDeliverableId: deliverable.id, error })
+    }
+  }
+  if (removableDeliverableIds.length > 0) {
+    await db.delete(requestDeliverable).where(inArray(requestDeliverable.id, removableDeliverableIds))
   }
 
   const inactiveUsers = await db
@@ -122,6 +148,7 @@ async function run(incomingRequest: Request) {
     entityType: "retention_job",
     details: {
       requestValuesDeleted: removableValueIds.length,
+      deliverablesDeleted: removableDeliverableIds.length,
       accountsAnonymized: inactiveUsers.length,
       paymentsDeleted: expiredPayments.length,
     },
@@ -129,6 +156,7 @@ async function run(incomingRequest: Request) {
 
   return NextResponse.json({
     requestValuesDeleted: removableValueIds.length,
+    deliverablesDeleted: removableDeliverableIds.length,
     accountsAnonymized: inactiveUsers.length,
     paymentsDeleted: expiredPayments.length,
   })

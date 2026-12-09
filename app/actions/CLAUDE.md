@@ -1,6 +1,6 @@
 # app/actions — Server actions
 
-Chargé quand on touche aux server actions (`admin`, `requests`, `subscription`, `legal-advice`, `content`, `company`). Le contexte général est dans [`app/CLAUDE.md`](../CLAUDE.md).
+Chargé quand on touche aux server actions (`admin`, `requests`, `deliverables`, `subscription`, `legal-advice`, `content`, `company`). Le contexte général est dans [`app/CLAUDE.md`](../CLAUDE.md).
 
 ## Règles de sécurité (non négociables)
 

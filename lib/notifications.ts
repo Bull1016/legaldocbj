@@ -122,3 +122,36 @@ export async function notifyObligationDue(input: {
     )
   )
 }
+
+/**
+ * Documents finaux disponibles : envoyé quand la demande passe « Terminée » avec des
+ * documents, ou quand un document est ajouté à une demande déjà terminée.
+ */
+export async function notifyDeliverableAvailable(input: {
+  to: string
+  name: string
+  /** UUID public de la demande (lien de l'e-mail). */
+  requestPublicId: string
+  reference: string
+  documentTypeName: string
+  /** Libellés des documents à annoncer. */
+  labels: string[]
+  message?: string | null
+}) {
+  const list = input.labels.map((label) => `<li>${escapeHtml(label)}</li>`).join("")
+  const intro =
+    input.labels.length > 1
+      ? "Vos documents sont disponibles dans votre espace :"
+      : "Votre document est disponible dans votre espace :"
+  await safeSend(
+    input.to,
+    `Documents disponibles — ${input.documentTypeName} (${input.reference})`,
+    layout(
+      `Votre demande ${input.reference}`,
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>${escapeHtml(intro)}</p><ul>${list}</ul>${
+        input.message ? `<p><strong>Message de l'agent :</strong></p>${paragraphs(input.message)}` : ""
+      }`,
+      { href: appUrl(`/dashboard/demandes/${input.requestPublicId}`), label: "Télécharger mes documents" }
+    )
+  )
+}

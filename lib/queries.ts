@@ -1,8 +1,8 @@
 import { db } from "@/lib/db"
 import "server-only"
 
-import { company, documentType, documentField, legalAdvice, obligation, payment, request, requestEvent, requestValue, subscription } from "@/lib/db/schema"
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import { company, documentType, documentField, legalAdvice, obligation, payment, request, requestDeliverable, requestEvent, requestValue, subscription } from "@/lib/db/schema"
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 import { requireUser } from "@/lib/session"
 
 // Public: list active document types (the service catalogue).
@@ -62,7 +62,7 @@ export async function getMyRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], values, events, fields] = await Promise.all([
+  const [[docType], values, events, fields, deliverables] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db.select().from(requestValue).where(eq(requestValue.requestId, id)),
     db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
@@ -72,9 +72,21 @@ export async function getMyRequestDetail(publicId: string) {
       .from(documentField)
       .where(eq(documentField.documentTypeId, req.documentTypeId))
       .orderBy(asc(documentField.sortOrder), asc(documentField.id)),
+    // Documents finaux non retirés ; jamais l'URL du blob.
+    db
+      .select({
+        id: requestDeliverable.publicId,
+        label: requestDeliverable.label,
+        fileName: requestDeliverable.fileName,
+        size: requestDeliverable.size,
+        createdAt: requestDeliverable.createdAt,
+      })
+      .from(requestDeliverable)
+      .where(and(eq(requestDeliverable.requestId, id), isNull(requestDeliverable.archivedAt)))
+      .orderBy(asc(requestDeliverable.createdAt), asc(requestDeliverable.id)),
   ])
 
-  return { request: req, documentType: docType, values, events, fields }
+  return { request: req, documentType: docType, values, events, fields, deliverables }
 }
 
 export async function getMyLegalAdvice() {

@@ -8,6 +8,7 @@ import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/status-badge"
 import { adminGetRequestDetail, staffGetDocumentFields } from "@/lib/admin-queries"
 import { RequestAdminControls } from "@/components/request-admin-controls"
+import { RequestDeliverablesAdmin } from "@/components/request-deliverables-admin"
 
 export const dynamic = "force-dynamic"
 
@@ -23,7 +24,7 @@ export default async function AdminRequestDetailPage({
   const detail = await adminGetRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, client, values, events, assignees } = detail
+  const { request: req, documentType, client, values, events, assignees, deliverables } = detail
   const fields = await staffGetDocumentFields(req.documentTypeId)
 
   const getFieldLabel = (fieldId: number, key: string) =>
@@ -149,6 +150,13 @@ export default async function AdminRequestDetailPage({
             currentStatus={req.status}
             currentAssigneeId={req.assignedTo}
             assignees={assignees}
+            deliverableCount={deliverables.filter((d) => !d.archivedAt).length}
+          />
+
+          <RequestDeliverablesAdmin
+            requestId={req.publicId}
+            canUpload={req.status !== "draft" && req.status !== "rejected"}
+            deliverables={deliverables}
           />
 
           {/* Journal des événements (Historique) */}

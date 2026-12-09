@@ -1,15 +1,15 @@
 "use server"
 
-import { and, eq, inArray, ne } from "drizzle-orm"
+import { and, eq, inArray, isNull, ne } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
-import { documentField, documentType, request, requestEvent, requestValue, user } from "@/lib/db/schema"
+import { documentField, documentType, request, requestDeliverable, requestEvent, requestValue, user } from "@/lib/db/schema"
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
 import { resolveCategory } from "@/lib/category-store"
-import { notifyRequestStatusChanged } from "@/lib/notifications"
+import { notifyDeliverableAvailable, notifyRequestStatusChanged } from "@/lib/notifications"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import { publicIdSchema } from "@/lib/public-id"
 import { ROLES, isStaff } from "@/lib/roles"
@@ -28,24 +28,51 @@ const updateStatusSchema = z.object({
   id: publicIdSchema,
   status: z.enum(REQUEST_STATUSES as [RequestStatus, ...RequestStatus[]], { error: "Statut inconnu" }),
   message: z.string().trim().max(2000, "Message trop long (2000 caractères maximum)").optional(),
+  // « Terminée sans document » : seule façon de clore une demande sans livrable, motif obligatoire.
+  withoutDocument: z.boolean().optional(),
 })
 
 export async function adminUpdateRequestStatus(
   id: string,
   status: string,
-  message: string
+  message: string,
+  options: { withoutDocument?: boolean } = {}
 ): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireStaff()
-    const input = updateStatusSchema.parse({ id, status, message })
+    const input = updateStatusSchema.parse({ id, status, message, withoutDocument: options?.withoutDocument })
 
     const notification = await db.transaction(async (tx) => {
-      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1)
+      // Verrou : sérialise avec le retrait d'un document final (archiveDeliverableAction).
+      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1).for("update")
       if (!req) throw new ActionError("Demande introuvable")
       if (!canStaffTransition(req.status, input.status)) {
         throw new ActionError(
           `Transition impossible : ${STATUS_LABELS[req.status as RequestStatus] ?? req.status} → ${STATUS_LABELS[input.status]}`
         )
+      }
+
+      // Une demande ne se termine qu'avec au moins un document final, sauf clôture
+      // explicite « sans document » motivée.
+      let deliverableLabels: string[] = []
+      let withoutDocument = false
+      if (input.status === "completed") {
+        const deliverables = await tx
+          .select({ label: requestDeliverable.label })
+          .from(requestDeliverable)
+          .where(and(eq(requestDeliverable.requestId, req.id), isNull(requestDeliverable.archivedAt)))
+        deliverableLabels = deliverables.map((d) => d.label)
+        if (deliverableLabels.length === 0) {
+          if (!input.withoutDocument) {
+            throw new ActionError(
+              "Déposez au moins un document final avant de terminer la demande, ou choisissez « Terminée sans document » avec un motif"
+            )
+          }
+          if (!input.message || input.message.length < 5) {
+            throw new ActionError("Indiquez le motif de la clôture sans document")
+          }
+          withoutDocument = true
+        }
       }
 
       // Mise à jour conditionnelle : échoue si quelqu'un a changé le statut entre-temps.
@@ -61,7 +88,9 @@ export async function adminUpdateRequestStatus(
         actorId: me.id,
         actorName: me.name,
         type: input.status,
-        message: input.message || `Changement de statut : ${STATUS_LABELS[input.status]}`,
+        message: withoutDocument
+          ? `Terminée sans document : ${input.message}`
+          : input.message || `Changement de statut : ${STATUS_LABELS[input.status]}`,
       })
 
       await createAuditLog(
@@ -72,7 +101,12 @@ export async function adminUpdateRequestStatus(
           action: "REQUEST_STATUS_CHANGED",
           entityType: "request",
           entityId: req.id,
-          details: { reference: req.reference, from: req.status, to: input.status },
+          details: {
+            reference: req.reference,
+            from: req.status,
+            to: input.status,
+            ...(input.status === "completed" ? { deliverables: deliverableLabels.length, withoutDocument } : {}),
+          },
         },
         tx
       )
@@ -83,11 +117,21 @@ export async function adminUpdateRequestStatus(
         .innerJoin(documentType, eq(documentType.id, req.documentTypeId))
         .where(eq(user.id, req.userId))
         .limit(1)
-      return client ? { ...client, reference: req.reference } : null
+      return client ? { ...client, reference: req.reference, deliverableLabels } : null
     })
 
     // E-mail après le commit : un échec d'envoi n'annule pas le changement de statut.
-    if (notification) {
+    if (notification && notification.deliverableLabels.length > 0) {
+      await notifyDeliverableAvailable({
+        to: notification.email,
+        name: notification.name,
+        requestPublicId: input.id,
+        reference: notification.reference,
+        documentTypeName: notification.documentTypeName,
+        labels: notification.deliverableLabels,
+        message: input.message,
+      })
+    } else if (notification) {
       await notifyRequestStatusChanged({
         to: notification.email,
         name: notification.name,

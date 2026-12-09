@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { adminAssignRequest, adminUpdateRequestStatus } from "@/app/actions/admin"
 import { STAFF_STATUS_TRANSITIONS, STATUS_LABELS, isRequestStatus } from "@/lib/status"
 
@@ -24,11 +25,14 @@ export function RequestAdminControls({
   currentStatus,
   currentAssigneeId,
   assignees,
+  deliverableCount = 0,
 }: {
   requestId: string
   currentStatus: string
   currentAssigneeId: string | null
   assignees: Assignee[]
+  /** Documents finaux non retirés : « Terminée » en exige au moins un. */
+  deliverableCount?: number
 }) {
   const router = useRouter()
   const [loadingAssign, setLoadingAssign] = useState(false)
@@ -44,6 +48,8 @@ export function RequestAdminControls({
   ]
   const statusItems = nextStatuses.map((s) => ({ value: s, label: STATUS_LABELS[s] }))
   const [message, setMessage] = useState<string>("")
+  const [withoutDocument, setWithoutDocument] = useState(false)
+  const completingWithoutDocument = status === "completed" && deliverableCount === 0
 
   async function handleAssign(e: React.FormEvent) {
     e.preventDefault()
@@ -68,13 +74,16 @@ export function RequestAdminControls({
     e.preventDefault()
     setLoadingStatus(true)
     try {
-      const result = await adminUpdateRequestStatus(requestId, status, message)
+      const result = await adminUpdateRequestStatus(requestId, status, message, {
+        withoutDocument: completingWithoutDocument && withoutDocument,
+      })
       if (!result.ok) {
         toast.error(result.error)
         return
       }
       toast.success("Statut mis à jour avec succès")
       setMessage("")
+      setWithoutDocument(false)
       router.refresh()
     } catch {
       toast.error("Erreur lors de la mise à jour du statut")
@@ -135,8 +144,24 @@ export function RequestAdminControls({
               </Select>
             </div>
 
+            {completingWithoutDocument && (
+              <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-3">
+                <p className="text-xs text-foreground">
+                  Aucun document final n&apos;a été déposé. Déposez-le dans « Documents à livrer », ou
+                  terminez sans document en indiquant le motif ci-dessous.
+                </p>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <Switch checked={withoutDocument} onCheckedChange={setWithoutDocument} /> Terminée sans document
+                </label>
+              </div>
+            )}
+
             <div className="flex flex-col gap-2">
-              <Label htmlFor="message-textarea">Note / Message pour le client</Label>
+              <Label htmlFor="message-textarea">
+                {completingWithoutDocument && withoutDocument
+                  ? "Motif de la clôture sans document (obligatoire)"
+                  : "Note / Message pour le client"}
+              </Label>
               <Textarea
                 id="message-textarea"
                 value={message}
@@ -149,7 +174,15 @@ export function RequestAdminControls({
               </p>
             </div>
 
-            <Button type="submit" disabled={loadingStatus || !status} className="w-full">
+            <Button
+              type="submit"
+              disabled={
+                loadingStatus ||
+                !status ||
+                (completingWithoutDocument && (!withoutDocument || message.trim().length < 5))
+              }
+              className="w-full"
+            >
               {loadingStatus ? "Enregistrement..." : "Mettre à jour le statut"}
             </Button>
           </form>

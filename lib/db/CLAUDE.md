@@ -27,6 +27,7 @@ Chargé quand on touche au schéma, aux requêtes ou au seed. Fichiers : `index.
 - **Ne jamais supprimer un `document_field` utilisé par des demandes** : l'archiver (`archived = true`). Les formulaires ne lisent que les champs non archivés.
 - Catégories : table `category` avec un `domain` (`CATEGORY_DOMAINS`, `lib/categories.ts`). Les contenus stockent `categoryId` **et** une copie texte `category`.
 - Articles : suppression = archivage (`archivedAt`) ; toute lecture ou écriture filtre `archivedAt IS NULL`.
+- Documents finaux d'une demande : `request_deliverable` (déposés par le personnel). Retrait = archivage (`archivedAt`, `archivedBy`) ; le client ne lit que les non archivés. Seule la tâche de conservation supprime ligne et blob.
 
 ## Commandes
 
