@@ -88,7 +88,7 @@ Ordre conseillé : **A1 → B → C → D → A2 → F → E → G**, avec A3 et
 
 ## Lot A — Boucler le service
 
-### A1. Livraison des documents finaux 🔴
+### A1. Livraison des documents finaux 🔴 — 🚧 réalisé sur `dev` (commit `542d66f`), PR à ouvrir
 
 **Objectif** : l'agent dépose un ou plusieurs documents (statuts, RCCM, casier…) que le client télécharge depuis son espace.
 
@@ -106,6 +106,30 @@ Ordre conseillé : **A1 → B → C → D → A2 → F → E → G**, avec A3 et
 - Cron de rétention : inclure les livrables dans la purge à 5 ans (hors `legalHold`).
 
 **Tests** : intégration (client étranger refusé au téléchargement, agent autorisé, transition `completed` sans livrable refusée, audit écrit) ; E2E : agent dépose → client télécharge.
+
+**Réalisation (09/12/2026)**
+
+Toutes les tâches ci-dessus sont faites. Fichiers principaux : `lib/db/schema.ts` + `drizzle/0001_request_deliverable.sql`, `lib/uploads.ts`, `app/api/uploads/route.ts`, `app/actions/deliverables.ts`, `app/actions/admin.ts` (`adminUpdateRequestStatus`), `app/api/documents/[id]/route.ts`, `app/api/cron/data-retention/route.ts`, `lib/notifications.ts`, `components/request-deliverables-admin.tsx`, `components/request-admin-controls.tsx`, pages `admin/demandes/[id]` et `dashboard/demandes/[id]`.
+
+Écarts et précisions par rapport au plan :
+- Colonne en plus : `archivedBy` (FK user, qui a retiré le document).
+- Événements de demande : `deliverable_added` **et** `deliverable_archived` ; audit `DELIVERABLE_ADDED`, `DELIVERABLE_ARCHIVED`, `DELIVERABLE_ACCESSED`.
+- Dépôt fermé sur un brouillon client ou une demande rejetée.
+- Le dernier document d'une demande terminée ne peut pas être retiré : déposer d'abord le remplaçant.
+- Un document retiré n'est plus servi au client ; le personnel peut encore le télécharger (historique).
+- Le client voit les documents dès leur dépôt, mais l'e-mail `notifyDeliverableAvailable` ne part qu'au passage à « Terminée » avec documents (il remplace alors l'e-mail de statut) ou à l'ajout sur une demande déjà terminée : pas un e-mail par document.
+- « Terminée sans document » : interrupteur dans le formulaire de statut, motif d'au moins 5 caractères, recopié dans l'historique (« Terminée sans document : … »).
+- Verrou `FOR UPDATE` sur la demande dans le changement de statut et le retrait, pour qu'une clôture et un retrait simultanés ne laissent pas une demande terminée sans document.
+
+Tests :
+- Unitaires (`tests/unit/uploads.test.ts`) : chemins `deliverables/…`, types DOCX.
+- Intégration (`tests/integration/deliverables.test.ts`, 26 cas) : dépôt, refus client / autre demande / mauvais contenu / brouillon, DOCX accepté, règle de clôture, retrait, téléchargement (propriétaire, intrus, agent, document retiré), jeton de téléversement, purge à 5 ans avec `legalHold`. Vercel Blob simulé.
+- E2E (`tests/e2e/deliverables.spec.ts`) : règle de clôture et bloc « Vos documents ». Le dépôt réel d'un fichier n'est pas couvert en E2E (`BLOB_READ_WRITE_TOKEN` vide).
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer la migration `0001_request_deliverable` sur la base de développement puis de production (`pnpm db:migrate`).
+- [ ] Ouvrir la PR `dev` → `main` et obtenir une CI verte (dont l'E2E, non lancé en local faute de navigateurs Playwright).
+- [ ] E2E « agent dépose → client télécharge » avec un jeton Vercel Blob de test.
 
 ### A2. Factures et reçus
 
@@ -308,7 +332,7 @@ Chaque sous-lot n'est fusionné que si :
 | Sous-lot | Statut | PR | Date |
 |---|---|---|---|
 | D1–D9 décisions | ✅ tranchées (D2, D7, D8 : infos à fournir) | — | 2026-12-09 |
-| A1 Livrables | ✅ (E2E du dépôt réel à faire avec un jeton Blob de test) | — | 2026-12-09 |
+| A1 Livrables | 🚧 réalisé sur `dev` (`542d66f`) : migration à appliquer, PR et E2E du dépôt réel à faire | — | 2026-12-09 |
 | A2 Factures | ⏳ | — | — |
 | A3 Messagerie, WhatsApp | ⏳ | — | — |
 | B Moteur de questionnaire | ⏳ | — | — |
