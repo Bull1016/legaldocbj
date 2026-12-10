@@ -3,7 +3,7 @@ import "server-only"
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
 import { listRequestMessages } from "@/lib/messages"
 import { db } from "@/lib/db"
-import { auditLog, documentField, documentType, invoice, legalAdvice, legalTemplate, request, requestDeliverable, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
+import { auditLog, documentField, documentType, documentTypeTemplate, invoice, legalAdvice, legalTemplate, request, requestAct, requestDeliverable, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
 import { alias } from "drizzle-orm/pg-core"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import type { CategoryDomain } from "@/lib/categories"
@@ -304,4 +304,34 @@ export async function adminGetArticle(publicId: string) {
     .where(and(eq(resourceArticle.publicId, publicId), isNull(resourceArticle.archivedAt)))
     .limit(1)
   return row ?? null
+}
+
+/** Actes générés d'une demande (lot E1) et nombre de modèles actifs de sa démarche. */
+export async function adminGetRequestActs(requestId: number, documentTypeId: number) {
+  await requireStaff()
+  const [acts, [{ links }]] = await Promise.all([
+    db
+      .select({
+        id: requestAct.publicId,
+        label: requestAct.label,
+        format: requestAct.format,
+        content: requestAct.content,
+        missing: requestAct.missing,
+        status: requestAct.status,
+        updatedAt: requestAct.updatedAt,
+        publishedAt: requestAct.publishedAt,
+        updatedByName: user.name,
+        linkId: documentTypeTemplate.publicId,
+      })
+      .from(requestAct)
+      .leftJoin(user, eq(user.id, requestAct.updatedBy))
+      .leftJoin(documentTypeTemplate, eq(documentTypeTemplate.id, requestAct.documentTemplateId))
+      .where(eq(requestAct.requestId, requestId))
+      .orderBy(asc(requestAct.status), asc(requestAct.createdAt), asc(requestAct.id)),
+    db
+      .select({ links: count() })
+      .from(documentTypeTemplate)
+      .where(and(eq(documentTypeTemplate.documentTypeId, documentTypeId), eq(documentTypeTemplate.active, true))),
+  ])
+  return { acts: acts.map((a) => ({ ...a, format: a.format === "pdf" ? ("pdf" as const) : ("docx" as const) })), activeLinks: links }
 }

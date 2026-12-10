@@ -13,7 +13,7 @@ export async function resetDatabase() {
     migrated = true
   }
   await db.execute(sql`
-    TRUNCATE "audit_log", "invoice", "invoice_counter", "payment", "request_event", "request_value", "request_deliverable", "request_message", "request_message_notification", "request", "document_fee", "document_option", "document_offer", "document_field", "document_field_group", "document_step",
+    TRUNCATE "audit_log", "invoice", "invoice_counter", "payment", "request_event", "request_value", "request_act", "request_deliverable", "request_message", "request_message_notification", "request", "document_type_template", "document_fee", "document_option", "document_offer", "document_field", "document_field_group", "document_step",
       "document_type", "obligation", "subscription", "company", "legal_advice", "legal_template",
       "resource_article", "category", "rateLimit", "twoFactor", "session", "account", "verification", "email_preference", "user"
     RESTART IDENTITY CASCADE

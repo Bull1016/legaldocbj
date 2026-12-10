@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle, Tags } from "lucide-react"
+import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle, Tags, FileSignature } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -374,6 +374,9 @@ export function DemarchesManager({
                       </DropdownMenuItem>
                       <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/formules`} />}>
                         <Tags className="mr-2 h-4 w-4" aria-hidden="true" /> Formules et tarifs
+                      </DropdownMenuItem>
+                      <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/actes`} />}>
+                        <FileSignature className="mr-2 h-4 w-4" aria-hidden="true" /> Modèles d&apos;actes
                       </DropdownMenuItem>
                     </RowActionsMenu>
                   </TableCell>

@@ -379,6 +379,34 @@ Reste à faire avant de cocher ✅ :
 - Bouton agent « Générer les actes » : produit les DOCX/PDF en **brouillon** que l'agent relit, modifie si besoin, puis publie comme livrable (A1). Jamais de livraison automatique sans relecture.
 - Modèles initiaux à faire valider par un juriste : statuts SARL et SUARL, déclaration de souscription et de versement, PV de nomination du gérant.
 
+> 🚧 Réalisé sur `dev`, PR à ouvrir.
+
+**Réalisation (10/12/2026)**
+
+Fichiers principaux : `lib/act-template.ts` (moteur pur, partagé client/serveur) ; `lib/template-documents.ts` (`fillTemplate` passe par le moteur) ; `lib/db/schema.ts` + `drizzle/0010_act_templates.sql` (tables `document_type_template` et `request_act`, nouvelles tables seulement) ; `lib/acts.ts` (`loadActLinks`, `prepareActRendering`, `buildActFile`, server-only) ; `lib/deliverables.ts` (`insertDeliverable`, extrait de `addDeliverableAction` pour être partagé) ; `app/actions/acts.ts` ; `app/api/acts/[id]/route.ts` ; `app/api/cron/data-retention/route.ts` ; `components/act-templates-editor.tsx`, `components/request-acts-admin.tsx` ; pages `admin/demarches/[id]/actes` (nouvelle) et `admin/demandes/[id]` ; `lib/db/seed.ts`.
+
+Écarts et précisions par rapport au plan :
+- **Syntaxe** : `{{cle}}`, filtres `{{cle|lettres}}` (nombre en toutes lettres) et `{{cle|majuscules}}`, bloc répété `{{#bloc}} … {{/bloc}}` (dans le bloc, `{{cle}}` vise d'abord le champ de l'élément, puis le contexte englobant), conditions `{{#cle}}` (renseigné), `{{^cle}}` (vide), `{{#cle=Valeur}}` / `{{^cle=Valeur}}` (égalité sans casse ; un choix multiple est comparé à chacune de ses valeurs), marqueurs `{{@date}}` (`{{date}}` conservé), `{{@reference}}`, `{{@client}}`, `{{@demarche}}`, `{{@formule}}`, `{{@numero}}`. Profondeur 3 ; une balise de section seule sur sa ligne ne laisse pas de ligne vide. Valeurs affichées comme dans le back-office (`displayFieldValue` : montants, dates, téléphones) ; pièces jointes jamais exposées.
+- **Valeur vide ou marqueur inconnu** : rendu `[Libellé]` et listé dans `request_act.missing` ; l'agent complète le texte. La publication est refusée tant qu'il en reste, sauf confirmation explicite (`allowIncomplete`, tracé dans l'audit).
+- **Correspondance** (`document_type_template.mapping`) : marqueur → clé d'un champ ou d'un bloc ; `bloc.marqueur` pour un champ d'un bloc. Sans correspondance, le marqueur vise le champ de même clé. L'enregistrement refuse un modèle mal formé et une source inconnue ; l'éditeur signale les marqueurs qui resteront à compléter.
+- **Modèles** : réutilisation de `legal_template` ; un modèle à usage interne est simplement non publié (absent de la bibliothèque publique). `fillTemplate` (bibliothèque) passe par le même moteur et laisse tels quels les marqueurs inconnus, comme avant.
+- **Brouillons** (`request_act`) : générés par le personnel sur une demande soumise (dès « Pièces attendues », jamais sur un brouillon client ni une demande rejetée), jamais visibles du client ni dans son historique ; un seul brouillon par modèle et par demande (index unique partiel). « Générer les actes » ne remplace pas un brouillon existant ; « Régénérer » le remplace après confirmation. Texte modifiable dans la page (rendu brut, jamais HTML) ou téléchargeable en Word/PDF (`/api/acts/[id]`, personnel avec 2FA, journalisé) pour un travail hors plateforme (le document retravaillé se dépose alors par le bloc « Documents à livrer »).
+- **Publication** : le fichier (Word par défaut, ou PDF) est construit côté serveur depuis le texte relu (`buildTemplateFile`, mêmes fonctions que la bibliothèque), stocké en privé sous `deliverables/{demande}/` (HTTP hors transaction), puis enregistré comme livrable dans la même transaction que le passage de l'acte à « publié » (événement `deliverable_added`, audit `DELIVERABLE_ADDED` + `ACT_PUBLISHED`, e-mail si la demande est déjà terminée, comme A1). Publication réservée aux statuts de dépôt des livrables (A1). Un acte modifié pendant la construction du fichier n'est pas publié ; le blob d'une publication échouée est supprimé.
+- Audit : `DOCUMENT_ACT_TEMPLATES_UPDATED`, `ACTS_GENERATED`, `ACT_UPDATED`, `ACT_DISCARDED`, `ACT_PUBLISHED`, `ACT_DRAFT_ACCESSED`.
+- Conservation : les actes des demandes clôturées depuis 5 ans sont supprimés avec les pièces (hors `legalHold`).
+- Seed : trois modèles internes rattachés à la création de société (statuts SARL/SUARL avec conditions sur la forme, la nature des apports et la gérance ; déclaration de souscription et de versement ; PV de nomination du gérant). **Rédaction indicative, marquée comme telle dans le texte, à faire valider par un juriste.** Un seul modèle de statuts SARL/SUARL (conditions `{{#forme=SUARL}}`) au lieu de deux.
+
+Tests :
+- Unitaires (`tests/unit/act-template.test.ts`, 30 cas) : nombres en lettres, erreurs d'analyse, valeurs et filtres, blocs et rang, conditions (dont choix multiple), valeurs manquantes, lignes vides, compatibilité de `fillTemplate`, contexte et correspondance, contrôle de la correspondance.
+- Intégration (`tests/integration/acts.test.ts`, 13 cas) : rattachement (admin seulement, source inconnue, modèle invalide, mise à jour et retrait), génération (contenu rendu, invisible du client, brouillon conservé puis régénéré, refus client / brouillon / rejetée / sans modèle), modification et valeurs à compléter, publication (refus si valeurs à compléter, fichier Word, livrable, événement, audit, e-mail sur demande terminée, refus en « Pièces attendues » et pour un client, acte publié figé), suppression, téléchargement du brouillon (client 404, anonyme 401, agent 200 + audit), purge à 5 ans. Suites d'intégration existantes vertes (refactor de `addDeliverableAction`).
+- E2E : non ajouté (parcours du personnel, sans nouveau parcours client ; la publication réelle passe par Vercel Blob). Vérifié à la main sur une base locale : éditeur des modèles (correspondances, marqueurs à compléter), génération des trois actes d'une SARL à deux associés, modification et enregistrement, téléchargement Word et PDF. Publication réelle non jouée en local (pas de jeton Vercel Blob de test).
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer la migration `0010` (`pnpm db:migrate`).
+- [ ] Faire rédiger / valider les modèles par un juriste, puis les rattacher aux démarches réelles (« Modèles d'actes »).
+- [ ] Ouvrir la PR et obtenir une CI verte.
+- [ ] Publication réelle d'un acte avec un jeton Vercel Blob de test.
+
 ### E2. Signature électronique (après D6)
 
 - Intégration d'un prestataire par son API (appels hors transaction, webhook signé, statut de signature par livrable, document signé ré-archivé).
@@ -474,7 +502,7 @@ Chaque sous-lot n'est fusionné que si :
 | B Moteur de questionnaire | 🚧 réalisé sur `dev` : migrations 0004/0005 à appliquer, PR et E2E à faire ; `phase` exploitée au lot C | — | 2026-12-10 |
 | C Parcours sans compte | 🚧 réalisé sur `dev` : migrations 0006/0007 à appliquer, PR et E2E à faire | — | 2026-12-10 |
 | D Formules et frais | 🚧 réalisé sur `dev` : migrations 0008/0009 à appliquer, vraies formules à saisir, PR et E2E à faire | — | 2026-12-10 |
-| E1 Génération d'actes | ⏳ | — | — |
+| E1 Génération d'actes | 🚧 réalisé sur `dev` : migration 0010 à appliquer, modèles à faire valider par un juriste, PR à faire | — | 2026-12-10 |
 | E2 Signature électronique | ⏳ | — | — |
 | F Catalogue et SEO | ⏳ | — | — |
 | G Droits des abonnements | ⏳ | — | — |

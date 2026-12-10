@@ -71,6 +71,13 @@
       "when": 1796934219892,
       "tag": "0009_validate_request_offer",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796941265172,
+      "tag": "0010_act_templates",
+      "breakpoints": true
     }
   ]
 }

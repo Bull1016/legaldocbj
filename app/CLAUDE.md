@@ -6,7 +6,7 @@ Chargé quand on touche à `app/`. Sous-dossiers ayant leurs propres règles : [
 
 ## Zones
 
-- `admin/` : back-office (layout : agent ou admin **avec 2FA**) — demandes, messages clients, conseils, utilisateurs, démarches (+ `champs` : questionnaire, `formules` : formules, frais légaux et options), modèles, articles, journal d'audit.
+- `admin/` : back-office (layout : agent ou admin **avec 2FA**) — demandes, messages clients, conseils, utilisateurs, démarches (+ `champs` : questionnaire, `formules` : formules, frais légaux et options, `actes` : modèles d'actes et correspondance avec le questionnaire), modèles, articles, journal d'audit.
 - `compte/securite` : activation 2FA (obligatoire pour le personnel).
 - `dashboard/` : espace client (layout : client ; le personnel est redirigé vers `/admin`) — demandes (+ modifier, `pieces` : dépôt des pièces en « Pièces attendues »), messages, conseils, entreprise, abonnement, `paiement/[reference]` (retour FedaPay).
 - Le reste : pages publiques (`services/[slug]`, `services/[slug]/commencer` : questionnaire sans compte, `desinscription`, `abonnements`, `ressources`, `simulateur`, …). Quiz et simulateur renvoient vers `/services/creation-entreprise/commencer?forme=…`.

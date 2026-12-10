@@ -179,13 +179,14 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 | `request_event` | Historique d'une demande | Oui |
 | `request_deliverable` | Documents finaux livrés au client (ajout 09/12/2026, plan A1) | Oui |
 | `request_message`, `request_message_notification` | Messagerie client ↔ personnel par demande, et dernier e-mail envoyé par destinataire (ajout 09/12/2026, plan A3) | Oui (pièces jointes non utilisées) |
+| `document_type_template`, `request_act` | Modèles d'actes rattachés à une démarche (correspondance marqueur → champ) et actes générés en brouillon sur une demande, publiés comme documents finaux (ajout 10/12/2026, plan E1) | Oui |
 | `company` | Sociétés d'un utilisateur | Partiellement (créée automatiquement à la souscription) |
 | `invoice`, `invoice_counter` | Reçus des paiements approuvés, numérotés `LDB-AAAA-NNNNNN` par année (ajout 09/12/2026, plan A2) | Oui |
 | `payment` | Transactions FedaPay | Oui (abonnements uniquement) |
 | `subscription` | Abonnements | Oui (sans gestion d'échéance) |
 | `audit_log` | Journal d'audit | Partiellement (paiement, accès document, cron) |
 | `legal_advice` | Tickets de conseil juridique | Écriture seulement — **aucun écran de traitement** |
-| `legal_template` | Modèles d'actes | **Non utilisée** (modèles codés en dur dans la page) |
+| `legal_template` | Modèles d'actes | Oui (bibliothèque publique ; modèles non publiés servant à la génération des actes, plan E1) |
 | `obligation` | Calendrier des obligations | **Non utilisée** |
 | `resource_article` | Articles | Lecture seulement (pas d'admin) |
 

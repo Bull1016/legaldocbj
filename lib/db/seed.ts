@@ -9,6 +9,7 @@ import {
   documentOption,
   documentFieldGroup,
   documentStep,
+  documentTypeTemplate,
   resourceArticle,
   legalTemplate,
 } from "@/lib/db/schema"
@@ -228,6 +229,9 @@ Fait à Cotonou, le {{date}}.`,
     ]))
   }
 
+  // Après la bibliothèque : ses modèles ne sont créés que si la table est vide.
+  if (creation) await seedCompanyCreationActs(creation.id)
+
   console.log("Database seeded successfully!")
 }
 
@@ -415,6 +419,157 @@ async function seedCompanyCreationQuestionnaire(documentTypeId: number) {
       fieldKey: "certification",
       fieldType: "checkbox",
       sortOrder: 40,
+    },
+  ])
+}
+
+/**
+ * Modèles d'actes de démonstration (lot E1), à usage interne (non publiés dans la
+ * bibliothèque), rattachés à la création de société. **Rédaction indicative, à faire
+ * valider par un juriste avant toute utilisation réelle.**
+ */
+async function seedCompanyCreationActs(documentTypeId: number) {
+  const category = await categoryId("legal_template", "Statuts")
+  const disclaimer = "[Modèle de démonstration : texte à faire valider par un juriste avant usage]\n\n"
+  const [statuts, souscription, nomination] = await db
+    .insert(legalTemplate)
+    .values([
+      {
+        title: "Statuts SARL / SUARL — génération des actes",
+        category: "Statuts",
+        categoryId: category,
+        description: "Statuts générés depuis le questionnaire de création de société (usage interne).",
+        published: false,
+        content: `${disclaimer}STATUTS DE LA SOCIÉTÉ {{denomination|majuscules}}
+{{forme}} au capital de {{capital|lettres}} francs CFA ({{capital}})
+Siège social : {{siege}}
+
+Les soussignés :
+{{#associes}}
+{{@numero}}. {{nom}}, né(e) le {{naissance}}
+{{/associes}}
+
+{{#forme=SUARL}}
+ont établi ainsi qu'il suit les statuts d'une société à responsabilité limitée unipersonnelle (associé unique).
+{{/forme}}
+{{^forme=SUARL}}
+ont établi ainsi qu'il suit les statuts d'une société à responsabilité limitée.
+{{/forme}}
+
+ARTICLE 1 : FORME
+La société est régie par l'Acte uniforme OHADA relatif au droit des sociétés commerciales et du GIE.
+
+ARTICLE 2 : DÉNOMINATION
+La société a pour dénomination : {{denomination}}.
+
+ARTICLE 3 : OBJET
+La société a pour objet, en République du Bénin et à l'étranger : {{objet}}.
+
+ARTICLE 4 : SIÈGE SOCIAL
+Le siège social est fixé à : {{siege}}.
+
+ARTICLE 5 : APPORTS
+{{#associes}}
+- {{nom}} apporte {{#nature_apport=Numéraire}}en numéraire {{/nature_apport}}{{#nature_apport=Nature}}en nature ({{bien_apporte}}) {{/nature_apport}}la somme ou valeur de {{apport}}.
+{{/associes}}
+
+ARTICLE 6 : CAPITAL SOCIAL
+Le capital social est fixé à {{capital|lettres}} francs CFA ({{capital}}).
+
+ARTICLE 7 : GÉRANCE
+{{#gerant_associe=Non}}
+Est nommé gérant pour une durée indéterminée : {{gerant}}.
+{{/gerant_associe}}
+{{#gerant_associe=Oui}}
+Est nommé gérant pour une durée indéterminée l'associé : {{gerant_designe}}.
+{{/gerant_associe}}
+
+Fait à {{lieu_signature}}, le {{@date}}.
+Référence du dossier : {{@reference}}`,
+      },
+      {
+        title: "Déclaration de souscription et de versement — génération des actes",
+        category: "Statuts",
+        categoryId: category,
+        description: "Déclaration notariée de souscription et de versement des apports en numéraire (usage interne).",
+        published: false,
+        content: `${disclaimer}DÉCLARATION DE SOUSCRIPTION ET DE VERSEMENT
+
+Société {{denomination|majuscules}}, {{forme}} au capital de {{capital}}, dont le siège est à {{siege}}.
+
+Le gérant soussigné déclare que les parts sociales ont été souscrites et libérées comme suit :
+{{#associes}}
+{{#nature_apport=Numéraire}}
+- {{nom}} : {{apport}} ({{apport|lettres}} francs CFA), versés en numéraire.
+{{/nature_apport}}
+{{/associes}}
+
+Les fonds ont été déposés auprès de : {{banque_depositaire}}.
+
+Fait le {{@date}}.`,
+      },
+      {
+        title: "PV de nomination du gérant — génération des actes",
+        category: "Procès-verbaux",
+        categoryId: await categoryId("legal_template", "Procès-verbaux"),
+        description: "Procès-verbal de nomination d'un gérant non associé (usage interne).",
+        published: false,
+        content: `${disclaimer}PROCÈS-VERBAL DES DÉCISIONS DES ASSOCIÉS
+Société {{denomination|majuscules}}, {{forme}} au capital de {{capital}}
+
+Les associés :
+{{#associes}}
+- {{nom}}
+{{/associes}}
+
+décident de nommer en qualité de gérant, pour une durée indéterminée :
+{{gerant}}, joignable au {{telephone_gerant}}.
+
+Le gérant déclare accepter ces fonctions.
+
+Fait le {{@date}}.`,
+      },
+    ])
+    .returning({ id: legalTemplate.id })
+
+  const common = {
+    denomination: "company_name",
+    forme: "legal_form",
+    capital: "capital_amount",
+    siege: "head_office",
+    "associes.nom": "associate_name",
+  }
+  await db.insert(documentTypeTemplate).values([
+    {
+      documentTypeId,
+      templateId: statuts.id,
+      label: "Statuts",
+      sortOrder: 10,
+      mapping: {
+        ...common,
+        objet: "activity",
+        gerant: "manager_name",
+        gerant_associe: "manager_is_associate",
+        "associes.naissance": "associate_birthdate",
+        "associes.nature_apport": "associate_contribution_type",
+        "associes.apport": "associate_contribution",
+        "associes.bien_apporte": "associate_in_kind_description",
+      },
+    },
+    {
+      documentTypeId,
+      templateId: souscription.id,
+      label: "Déclaration de souscription et de versement",
+      sortOrder: 20,
+      mapping: { ...common, "associes.nature_apport": "associate_contribution_type", "associes.apport": "associate_contribution" },
+    },
+    {
+      documentTypeId,
+      templateId: nomination.id,
+      label: "PV de nomination du gérant",
+      sortOrder: 30,
+      // Utile seulement pour un gérant non associé : l'agent supprime le brouillon sinon.
+      mapping: { ...common, gerant: "manager_name", telephone_gerant: "manager_phone" },
     },
   ])
 }

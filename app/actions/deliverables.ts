@@ -4,11 +4,12 @@ import { and, eq, isNull } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
-import { documentType, request, requestDeliverable, requestEvent, user } from "@/lib/db/schema"
+import { request, requestDeliverable, requestEvent } from "@/lib/db/schema"
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
 import { requireStaff } from "@/lib/authz"
+import { DELIVERABLE_STATUSES, insertDeliverable } from "@/lib/deliverables"
 import { notifyDeliverableAvailable } from "@/lib/notifications"
 import { publicIdSchema } from "@/lib/public-id"
 import { DELIVERABLE_UPLOAD_TYPES, getDeliverableBlobPathname, verifyUploadedBlob } from "@/lib/uploads"
@@ -17,8 +18,6 @@ import { DELIVERABLE_UPLOAD_TYPES, getDeliverableBlobPathname, verifyUploadedBlo
 // Le fichier est téléversé par le navigateur via /api/uploads sous
 // deliverables/{publicId de la demande}/ ; l'action revérifie chemin, type et magic bytes.
 
-/** Statuts où l'on peut déposer un document : ni brouillon client, ni demande rejetée. */
-const DELIVERABLE_STATUSES = new Set(["submitted", "in_review", "need_info", "completed"])
 
 const addSchema = z.object({
   requestId: publicIdSchema,
@@ -72,53 +71,14 @@ export async function addDeliverableAction(input: {
         .limit(1)
       if (duplicate) throw new ActionError("Ce fichier a déjà été déposé")
 
-      const [created] = await tx
-        .insert(requestDeliverable)
-        .values({
-          requestId: req.id,
-          label: data.label,
-          fileUrl: data.fileUrl,
-          fileName: data.fileName,
-          contentType: check.contentType,
-          size: check.size,
-          uploadedBy: me.id,
-        })
-        .returning({ id: requestDeliverable.id, publicId: requestDeliverable.publicId })
-
-      await tx.insert(requestEvent).values({
-        requestId: req.id,
-        actorId: me.id,
-        actorName: me.name,
-        type: "deliverable_added",
-        message: `Document disponible : ${data.label}`,
+      const created = await insertDeliverable(tx, me, req, {
+        label: data.label,
+        fileUrl: data.fileUrl,
+        fileName: data.fileName,
+        contentType: check.contentType,
+        size: check.size,
       })
-
-      await createAuditLog(
-        {
-          actorId: me.id,
-          actorName: me.name,
-          actorRole: me.role,
-          action: "DELIVERABLE_ADDED",
-          entityType: "request_deliverable",
-          entityId: created.id,
-          details: { reference: req.reference, label: data.label, fileName: data.fileName },
-        },
-        tx
-      )
-
-      // Une demande déjà terminée : le client est prévenu du nouveau document.
-      // Sinon, il le sera au passage à « Terminée » (adminUpdateRequestStatus).
-      let notification = null
-      if (req.status === "completed") {
-        const [client] = await tx
-          .select({ email: user.email, name: user.name, documentTypeName: documentType.name })
-          .from(user)
-          .innerJoin(documentType, eq(documentType.id, req.documentTypeId))
-          .where(eq(user.id, req.userId))
-          .limit(1)
-        notification = client ? { ...client, reference: req.reference } : null
-      }
-      return { publicId: created.publicId, notification }
+      return { publicId: created.publicId, notification: created.notification }
     })
 
     if (outcome.notification) {

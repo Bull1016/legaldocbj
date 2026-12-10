@@ -709,6 +709,76 @@ export const legalTemplate = pgTable(
   (table) => [check("legal_template_price_check", sql`${table.price} >= 0`)]
 )
 
+/** Format du fichier produit pour un acte. */
+export const ACT_FORMATS = ["docx", "pdf"] as const
+export type ActFormat = (typeof ACT_FORMATS)[number]
+
+// Modèles d'actes rattachés à une démarche (lot E1) : générés depuis les réponses d'une
+// demande. `mapping` : marqueur du modèle → clé d'un champ ou d'un bloc du questionnaire.
+export const documentTypeTemplate = pgTable(
+  "document_type_template",
+  {
+    id: serial("id").primaryKey(),
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    documentTypeId: integer("documentTypeId")
+      .notNull()
+      .references(() => documentType.id, { onDelete: "cascade" }),
+    templateId: integer("templateId")
+      .notNull()
+      .references(() => legalTemplate.id, { onDelete: "restrict" }),
+    label: text("label").notNull(),
+    format: text("format").notNull().default("docx"),
+    mapping: jsonb("mapping").$type<Record<string, string>>().notNull().default({}),
+    active: boolean("active").notNull().default(true),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("document_type_template_unique_idx").on(table.documentTypeId, table.templateId),
+    check("document_type_template_format_check", sql`${table.format} in ('docx', 'pdf')`),
+  ]
+)
+
+/** Valeur restée vide dans un acte généré, rendue `placeholder` (« [Libellé] »). */
+export type RequestActMissing = { marker: string; label: string; placeholder: string }
+
+// Actes générés pour une demande (lot E1) : brouillon relu et modifié par le personnel,
+// jamais visible du client, puis publié comme document final (request_deliverable).
+export const requestAct = pgTable(
+  "request_act",
+  {
+    id: serial("id").primaryKey(),
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    requestId: integer("requestId")
+      .notNull()
+      .references(() => request.id, { onDelete: "cascade" }),
+    documentTemplateId: integer("documentTemplateId").references(() => documentTypeTemplate.id, { onDelete: "set null" }),
+    templateId: integer("templateId").references(() => legalTemplate.id, { onDelete: "set null" }),
+    label: text("label").notNull(),
+    format: text("format").notNull().default("docx"),
+    content: text("content").notNull(),
+    missing: jsonb("missing").$type<RequestActMissing[]>().notNull().default([]),
+    status: text("status").notNull().default("draft"), // draft | published
+    deliverableId: integer("deliverableId").references(() => requestDeliverable.id, { onDelete: "set null" }),
+    generatedBy: text("generatedBy").references(() => user.id, { onDelete: "set null" }),
+    updatedBy: text("updatedBy").references(() => user.id, { onDelete: "set null" }),
+    publishedBy: text("publishedBy").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+    publishedAt: timestamp("publishedAt"),
+  },
+  (table) => [
+    index("request_act_request_id_idx").on(table.requestId),
+    // Un seul brouillon par modèle et par demande.
+    uniqueIndex("request_act_one_draft_idx")
+      .on(table.requestId, table.documentTemplateId)
+      .where(sql`${table.status} = 'draft'`),
+    check("request_act_status_check", sql`${table.status} in ('draft', 'published')`),
+    check("request_act_format_check", sql`${table.format} in ('docx', 'pdf')`),
+  ]
+)
+
 // Legal advice & consultation tickets
 export const legalAdvice = pgTable(
   "legal_advice",

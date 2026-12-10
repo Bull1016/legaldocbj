@@ -7,7 +7,9 @@ import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/status-badge"
 import { formatPrice } from "@/lib/status"
-import { adminGetRequestDetail } from "@/lib/admin-queries"
+import { adminGetRequestActs, adminGetRequestDetail } from "@/lib/admin-queries"
+import { RequestActsAdmin } from "@/components/request-acts-admin"
+import { isAdmin } from "@/lib/roles"
 import { loadFormDefinition } from "@/lib/questionnaire"
 import { RequestAnswersView } from "@/components/request-answers-view"
 import { RequestAdminControls } from "@/components/request-admin-controls"
@@ -23,7 +25,7 @@ export default async function AdminRequestDetailPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  await getStaffPageUser()
+  const me = await getStaffPageUser()
   const { id } = await params
   const publicId = parsePublicId(id) ?? notFound()
 
@@ -32,7 +34,10 @@ export default async function AdminRequestDetailPage({
 
   const { request: req, documentType, client, values, events, assignees, deliverables, invoices, messages } = detail
   // Archivés compris : les anciennes demandes gardent leurs libellés.
-  const definition = await loadFormDefinition(req.documentTypeId, { activeOnly: false })
+  const [definition, { acts, activeLinks }] = await Promise.all([
+    loadFormDefinition(req.documentTypeId, { activeOnly: false }),
+    adminGetRequestActs(req.id, req.documentTypeId),
+  ])
 
   return (
     <div className="space-y-6">
@@ -156,6 +161,16 @@ export default async function AdminRequestDetailPage({
               emptyText="Aucune donnée n'a été fournie pour cette demande."
             />
           </Card>
+
+          <RequestActsAdmin
+            requestId={req.publicId}
+            documentTypeId={documentType?.publicId ?? ""}
+            acts={acts}
+            activeLinks={activeLinks}
+            canGenerate={!["draft", "rejected"].includes(req.status)}
+            canPublish={["submitted", "in_review", "need_info", "completed"].includes(req.status)}
+            isAdmin={isAdmin(me.role)}
+          />
         </div>
 
         {/* Colonne de droite : Contrôles Admin & Historique */}
@@ -174,6 +189,7 @@ export default async function AdminRequestDetailPage({
             canUpload={req.status !== "draft" && req.status !== "rejected"}
             deliverables={deliverables}
           />
+
 
           {/* Journal des événements (Historique) */}
           <Card className="p-6">

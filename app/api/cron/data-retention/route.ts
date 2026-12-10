@@ -17,6 +17,7 @@ import {
   account,
   payment,
   request,
+  requestAct,
   requestDeliverable,
   requestMessage,
   requestValue,
@@ -110,6 +111,13 @@ async function run(incomingRequest: Request) {
     .where(inArray(requestMessage.requestId, expiredMessageRequests))
     .returning({ id: requestMessage.id })
 
+  // Actes générés (lot E1, texte en base, sans blob) : même règle. Les actes publiés
+  // existent aussi comme documents finaux, purgés ci-dessus.
+  const deletedActs = await db
+    .delete(requestAct)
+    .where(inArray(requestAct.requestId, expiredMessageRequests))
+    .returning({ id: requestAct.id })
+
   const inactiveUsers = await db
     .selectDistinct({ id: user.id, email: user.email })
     .from(user)
@@ -165,6 +173,7 @@ async function run(incomingRequest: Request) {
       requestValuesDeleted: removableValueIds.length,
       deliverablesDeleted: removableDeliverableIds.length,
       messagesDeleted: deletedMessages.length,
+      actsDeleted: deletedActs.length,
       accountsAnonymized: inactiveUsers.length,
       paymentsDeleted: expiredPayments.length,
     },
@@ -174,6 +183,7 @@ async function run(incomingRequest: Request) {
     requestValuesDeleted: removableValueIds.length,
     deliverablesDeleted: removableDeliverableIds.length,
     messagesDeleted: deletedMessages.length,
+    actsDeleted: deletedActs.length,
     accountsAnonymized: inactiveUsers.length,
     paymentsDeleted: expiredPayments.length,
   })
