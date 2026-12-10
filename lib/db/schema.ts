@@ -18,6 +18,7 @@ import {
 import { sql } from "drizzle-orm"
 import type { VisibleIf } from "@/lib/form-logic"
 import type { PricingSnapshot } from "@/lib/pricing"
+import type { ServiceFaqItem, ServiceStepContent } from "@/lib/service-content"
 
 // ---------------------------------------------------------------------------
 // Better Auth tables (column names must stay camelCase to match Better Auth)
@@ -150,6 +151,17 @@ export const documentType = pgTable(
   price: integer("price").notNull().default(0), // in XOF
   active: boolean("active").notNull().default(true),
   country: text("country").notNull().default("BJ"),
+  // Contenu de la page publique (lot F2, voir lib/service-content.ts) : promesse, délai
+  // indicatif, « Ce qui est inclus », déroulé, FAQ et balises de référencement.
+  tagline: text("tagline"),
+  delayLabel: text("delayLabel"),
+  includes: jsonb("includes").$type<string[]>().notNull().default([]),
+  steps: jsonb("steps").$type<ServiceStepContent[]>().notNull().default([]),
+  faq: jsonb("faq").$type<ServiceFaqItem[]>().notNull().default([]),
+  seoTitle: text("seoTitle"),
+  seoDescription: text("seoDescription"),
+  // Ordre dans sa catégorie du catalogue (croissant, puis par nom).
+  sortOrder: integer("sortOrder").notNull().default(0),
   createdBy: text("createdBy").notNull(),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
@@ -885,3 +897,48 @@ export const resourceArticle = pgTable("resource_article", {
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 })
+
+// Témoignages publiés sur l'accueil (lot F3) : réels uniquement, saisis par un admin avec la
+// trace du consentement de l'auteur. Retrait du consentement = suppression de la ligne.
+export const testimonial = pgTable(
+  "testimonial",
+  {
+    id: serial("id").primaryKey(),
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    authorName: text("authorName").notNull(),
+    // Qualité affichée sous le nom (« Gérante d'une SARL, Cotonou »).
+    authorDetail: text("authorDetail"),
+    content: text("content").notNull(),
+    // Démarche concernée (facultative) : le témoignage peut aussi s'afficher sur sa page.
+    documentTypeId: integer("documentTypeId").references(() => documentType.id, { onDelete: "set null" }),
+    // Consentement écrit de l'auteur à la publication : date et preuve (e-mail, formulaire…).
+    consentAt: timestamp("consentAt").notNull(),
+    consentProof: text("consentProof").notNull(),
+    published: boolean("published").notNull().default(false),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    createdBy: text("createdBy").notNull(),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [index("testimonial_published_idx").on(table.published, table.sortOrder)]
+)
+
+// Équipe présentée sur « Qui sommes-nous » (lot F3) : juristes identifiés.
+export const teamMember = pgTable(
+  "team_member",
+  {
+    id: serial("id").primaryKey(),
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    name: text("name").notNull(),
+    // Fonction affichée (« Juriste, droit des affaires »).
+    title: text("title").notNull(),
+    // Titres vérifiables (diplôme, inscription à un barreau, années d'exercice…).
+    credentials: text("credentials"),
+    bio: text("bio"),
+    published: boolean("published").notNull().default(false),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [index("team_member_published_idx").on(table.published, table.sortOrder)]
+)

@@ -23,6 +23,11 @@ Chargé quand on touche à `lib/`. Base de données : [`lib/db/CLAUDE.md`](db/CL
 | `offers.ts` | `loadPricingCatalog` / `getPricingCatalog` (server-only), `applyRequestPricing` : recalcule et fige le montant d'une demande dans la transaction |
 | `act-template.ts` | **Pur, partagé client/serveur** (lot E1) : moteur des modèles d'actes (`parseActTemplate`, `renderActNodes`, sections répétées et conditions, `numberToFrenchWords`), contexte depuis les réponses (`buildActScope`), contrôle de la correspondance (`checkActMapping`) |
 | `acts.ts` | Server-only (lot E1) : `loadActLinks` (modèles d'une démarche), `prepareActRendering` (rendu des actes d'une demande), `buildActFile` (Word/PDF) |
+| `catalog.ts` | **Pur** (lot F1) : `CATALOG_SECTIONS` (ordre et intro des catégories Créer → Particuliers), `groupCatalog` |
+| `service-content.ts` | **Pur, partagé** (lot F2) : `serviceContentSchema` (promesse, délai, inclus, étapes, FAQ, SEO), `serviceMetaTitle` / `serviceMetaDescription` |
+| `seo.ts` | **Pur** (lot F4) : `siteUrl` / `absoluteUrl` (`NEXT_PUBLIC_APP_URL`), JSON-LD (`organizationJsonLd`, `serviceJsonLd`, `faqJsonLd`, `articleJsonLd`) et `serializeJsonLd` (échappé) |
+| `sitemap.ts` / `og-image.tsx` | Sitemap lu en base (`buildSitemap`, server-only) ; rendu des images Open Graph (`next/og`) |
+| `trust-rules.ts` / `trust.ts` | Lot F3 : schémas des témoignages (consentement obligatoire) et de l'équipe, seuil des indicateurs (`presentTrustStats`, `TRUST_STATS_MIN_SAMPLE`) ; lectures publiques (publiés seulement) et du back-office, `getTrustStats` calculé en base |
 | `deliverables.ts` | `DELIVERABLE_STATUSES`, `insertDeliverable` (ligne, événement, audit, destinataire de l'e-mail) : partagé par le dépôt manuel et la publication d'un acte |
 | `template-documents.ts` | Fichiers Word/PDF d'un texte (`buildTemplateFile`, navigateur et serveur) ; `fillTemplate` (bibliothèque) passe par `act-template` |
 | `request-documents.ts` | `hasMissingRequiredDocuments` / `statusAfterQuestionnaire` (server-only) : pièces obligatoires manquantes → `awaiting_documents`, sinon `submitted` |
@@ -62,6 +67,7 @@ Les helpers serveur portent `import "server-only"`. Erreur serveur non gérée :
 - **Abonnement** : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
 - **Montants** : entiers en XOF, affichés avec `formatPrice`.
 - **Questionnaire** (plan B) : étapes, blocs répétables, conditions `visibleIf` (sur un champ placé **avant**, jamais un fichier ; profondeur 3, 10 règles). Un champ masqué compte comme vide et sa valeur est **ignorée et non enregistrée** par le serveur. Client et serveur utilisent les mêmes fonctions (`form-logic`, `request-schema`) : ne pas dupliquer une règle de validation dans un composant. Téléphone stocké `+229XXXXXXXXXX` (10 chiffres). La sauvegarde automatique (`saveDraftStepAction`) ne touche qu'aux brouillons et n'exige pas les champs obligatoires ; la soumission revalide tout.
+- **Catalogue et confiance** (lot F) : catégories du catalogue en base, ordonnées par `CATALOG_SECTIONS`. Contenu des pages démarches édité par un admin (`adminSaveServiceContent`). Preuves de confiance **réelles uniquement** : témoignage publié seulement avec la date et la preuve du consentement écrit de son auteur (suppression définitive au retrait du consentement) ; indicateurs (dossiers terminés, délai moyen) calculés en base et masqués sous `TRUST_STATS_MIN_SAMPLE` dossiers ; aucune section affichée sans contenu réel. Ne jamais inventer un chiffre, un avis ou un membre de l'équipe.
 - **Rétention** : voir [`app/api/CLAUDE.md`](../app/api/CLAUDE.md) (crons).
 - Évolutions prévues et décisions D1–D9 : `docs/PLAN_EXECUTION_LEGALSTART.md`.
 
@@ -73,6 +79,7 @@ Modèle : `.env.exemple` (ne jamais commiter `.env`).
 - Indispensables en production : `RESEND_API_KEY`, `EMAIL_FROM`. Sans `RESEND_API_KEY`, les e-mails sont écrits dans la console du serveur avec leurs liens.
 - Facultatives : `FEDAPAY_SECRET_KEY` (obligatoire en `live`), `ALERT_EMAIL`, `STAFF_2FA_OPTIONAL=true` (dev uniquement).
 - Reçus (facultatives, à renseigner en production) : `COMPANY_LEGAL_NAME`, `COMPANY_RCCM`, `COMPANY_IFU`, `COMPANY_ADDRESS`, `COMPANY_EMAIL`, `COMPANY_PHONE`, `INVOICE_VAT_RATE` (entier, %).
+- Référencement (facultative) : `GOOGLE_SITE_VERIFICATION` (Search Console). `NEXT_PUBLIC_APP_URL` sert aussi d'URL canonique (`metadataBase`, sitemap, JSON-LD).
 - Assistance (D8, publiques, lues au build) : `NEXT_PUBLIC_WHATSAPP_NUMBER` (vide = bouton WhatsApp masqué), `NEXT_PUBLIC_SUPPORT_HOURS`.
 - Lues seulement par `pnpm admin:create` : `ADMIN_MAIL`, `ADMIN_PASS`, `ADMIN_NAME`. Non lue : `BLOB_STORE_ID`.
 

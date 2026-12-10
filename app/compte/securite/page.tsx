@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card"
 import { isStaff } from "@/lib/roles"
 import { getSessionUser } from "@/lib/session"
 
-export const metadata: Metadata = { title: "Sécurité du compte — LegalDoc BJ" }
+export const metadata: Metadata = { title: "Sécurité du compte" }
 export const dynamic = "force-dynamic"
 
 export default async function AccountSecurityPage({

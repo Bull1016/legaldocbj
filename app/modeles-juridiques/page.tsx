@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import { and, asc, eq, gt } from "drizzle-orm"
 import { SiteHeader } from "@/components/site-header"
 import { TemplateLibrary, type LibraryTemplate } from "@/components/template-library"
@@ -6,6 +7,12 @@ import { legalTemplate, subscription } from "@/lib/db/schema"
 import { getSessionUser } from "@/lib/session"
 
 export const dynamic = "force-dynamic"
+
+export const metadata: Metadata = {
+  title: "Modèles d'actes juridiques",
+  description: "Modèles d'actes et de contrats conformes au droit OHADA, à personnaliser et télécharger : statuts, contrats, procès-verbaux.",
+  alternates: { canonical: "/modeles-juridiques" },
+}
 
 export default async function ModelesJuridiquesPage() {
   const user = await getSessionUser()

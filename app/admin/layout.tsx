@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft, ScrollText, MessagesSquare, MessageSquare, FileSignature, Newspaper } from "lucide-react"
+import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft, ScrollText, MessagesSquare, MessageSquare, FileSignature, Newspaper, Quote } from "lucide-react"
 import { isAdmin } from "@/lib/roles"
 import { getStaffPageUser } from "@/lib/authz"
 import { Logo } from "@/components/brand"
@@ -25,6 +25,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           { href: "/admin/demarches", label: "Gestion des démarches", icon: <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/modeles", label: "Modèles d'actes", icon: <FileSignature className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/articles", label: "Articles & guides", icon: <Newspaper className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/confiance", label: "Témoignages & équipe", icon: <Quote className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/journal", label: "Journal d'audit", icon: <ScrollText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
         ]
       : []),

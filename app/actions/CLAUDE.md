@@ -1,6 +1,6 @@
 # app/actions — Server actions
 
-Chargé quand on touche aux server actions (`admin`, `questionnaire`, `offers`, `acts`, `requests`, `deliverables`, `messages`, `subscription`, `legal-advice`, `content`, `company`). Le contexte général est dans [`app/CLAUDE.md`](../CLAUDE.md).
+Chargé quand on touche aux server actions (`admin`, `catalog`, `questionnaire`, `offers`, `acts`, `requests`, `deliverables`, `messages`, `subscription`, `legal-advice`, `content`, `company`). Le contexte général est dans [`app/CLAUDE.md`](../CLAUDE.md).
 
 ## Règles de sécurité (non négociables)
 
@@ -14,6 +14,7 @@ Chargé quand on touche aux server actions (`admin`, `questionnaire`, `offers`, 
 - Réponses d'une demande : toujours repasser par `validateAnswers` (`lib/request-schema.ts`) sur la définition chargée en base (`loadFormDefinition`) ; vérifier `itemIndex` contre les bornes du bloc. `saveDraftStepAction` : brouillons seulement, sans `request_event`. Création et brouillon : phase `questionnaire` uniquement (une pièce envoyée est ignorée). `saveRequestDocuments` : statut `awaiting_documents` seulement, champs de phase `documents` seulement (sinon refus), blocs figés au nombre du questionnaire enregistré.
 - Montant d'une demande (lot D) : les actions reçoivent seulement des clés (`offer`, `options`) ; le montant est recalculé par `applyRequestPricing` dans la transaction qui verrouille la demande, et seulement pour un brouillon non payé. Ne jamais lire `document_type.price` pour un paiement. Formules et options : `adminSaveOffers` (admin, `offersPayloadSchema`).
 - Actes (lot E1, `acts.ts`) : `adminSaveActTemplates` (admin, correspondance contrôlée par `checkActMapping`) ; génération, modification, suppression et publication réservées au personnel (`requireStaff`). Génération dès `awaiting_documents`, jamais sur un brouillon ni une demande rejetée ; publication seulement dans `DELIVERABLE_STATUSES` (`lib/deliverables.ts`), fichier construit côté serveur et stocké **hors transaction**, puis livrable + acte publié dans une transaction (blob supprimé si elle échoue).
+- Catalogue et confiance (lot F, `catalog.ts`) : admin seulement. `adminSaveServiceContent` (`serviceContentSchema`), `adminSaveTestimonial` (`testimonialInputSchema` : consentement daté et prouvé), `adminSaveTeamMember`, suppressions définitives ; tout est journalisé et revalide accueil, catalogue, page démarche et sitemap.
 - Les changements de statut passent par `canStaffTransition()` (`lib/status.ts`) : ne jamais écrire un statut sans vérifier la transition.
 - Ne jamais faire confiance à un identifiant ou une URL envoyés par le client (`fieldId`, `fileUrl`, `userId`…) : vérifier l'appartenance côté serveur.
 - Les arguments des actions utilisent le `publicId` (validé par `publicIdSchema` de `lib/public-id.ts`), jamais l'id interne, sauf `fieldId` et `categoryId` imbriqués dans les formulaires.

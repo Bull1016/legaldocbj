@@ -18,7 +18,12 @@ export const dynamic = "force-dynamic"
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params
   const service = await getDocumentTypeBySlug(slug)
-  return { title: service ? `${service.name} — commencer` : "Démarche introuvable" }
+  // Questionnaire : pas d'indexation, la page démarche fait foi.
+  return {
+    title: service ? `${service.name} — commencer` : "Démarche introuvable",
+    robots: { index: false, follow: true },
+    ...(service ? { alternates: { canonical: `/services/${service.slug}` } } : {}),
+  }
 }
 
 /** Questionnaire d'une démarche, accessible sans compte (lot C). */

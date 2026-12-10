@@ -171,7 +171,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 | Table | Rôle | Utilisée ? |
 |---|---|---|
 | `user`, `session`, `account`, `verification`, `twoFactor` | Better Auth (+ colonne `role` ajoutée sur `user`) | Oui |
-| `document_type` | Démarche du catalogue (nom, slug, prix XOF, actif) | Oui |
+| `document_type` | Démarche du catalogue (nom, slug, prix XOF, actif ; contenu de la page publique et référencement depuis le plan F2) | Oui |
 | `document_field` | Champs dynamiques d'une démarche (type, requis, options ; étape, groupe, condition `visibleIf`, phase, aide à la saisie depuis le plan B) | Oui |
 | `document_step`, `document_field_group` | Étapes du questionnaire et blocs répétables (« Associé 1, 2… ») d'une démarche (ajout 10/12/2026, plan B) | Oui |
 | `request` | Demande d'un client (référence, statut, `paymentStatus`, assignation, `legalHold`) | Oui (`paymentStatus` jamais mis à jour hors webhook, jamais affiché) |
@@ -180,6 +180,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 | `request_deliverable` | Documents finaux livrés au client (ajout 09/12/2026, plan A1) | Oui |
 | `request_message`, `request_message_notification` | Messagerie client ↔ personnel par demande, et dernier e-mail envoyé par destinataire (ajout 09/12/2026, plan A3) | Oui (pièces jointes non utilisées) |
 | `document_type_template`, `request_act` | Modèles d'actes rattachés à une démarche (correspondance marqueur → champ) et actes générés en brouillon sur une demande, publiés comme documents finaux (ajout 10/12/2026, plan E1) | Oui |
+| `testimonial`, `team_member` | Témoignages réels (avec date et preuve du consentement de l'auteur) et équipe de « Qui sommes-nous » (ajout 11/12/2026, plan F3) | Oui |
 | `company` | Sociétés d'un utilisateur | Partiellement (créée automatiquement à la souscription) |
 | `invoice`, `invoice_counter` | Reçus des paiements approuvés, numérotés `LDB-AAAA-NNNNNN` par année (ajout 09/12/2026, plan A2) | Oui |
 | `payment` | Transactions FedaPay | Oui (abonnements uniquement) |

@@ -2,6 +2,7 @@ import { listRequestMessages } from "@/lib/messages"
 import { db } from "@/lib/db"
 import { loadFormDefinition } from "@/lib/questionnaire"
 import "server-only"
+import { cache } from "react"
 
 import { company, documentType, invoice, legalAdvice, obligation, payment, request, requestDeliverable, requestEvent, requestValue, subscription } from "@/lib/db/schema"
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm"
@@ -21,17 +22,18 @@ export async function getActiveDocumentTypes() {
     .select()
     .from(documentType)
     .where(eq(documentType.active, true))
-    .orderBy(asc(documentType.name))
+    .orderBy(asc(documentType.sortOrder), asc(documentType.name))
 }
 
-export async function getDocumentTypeBySlug(slug: string) {
+// Mis en cache pour la requête : generateMetadata et la page lisent la même démarche.
+export const getDocumentTypeBySlug = cache(async (slug: string) => {
   const rows = await db
     .select()
     .from(documentType)
     .where(and(eq(documentType.slug, slug), eq(documentType.active, true)))
     .limit(1)
   return rows[0] ?? null
-}
+})
 
 // List the current user's requests with the document type name.
 export async function getMyRequests() {

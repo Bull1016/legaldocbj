@@ -449,6 +449,30 @@ Chaque démarche : formules, frais, questionnaire, pièces, délais, modèles d'
 - JSON-LD : `Service` (démarches), `FAQPage`, `Article`, `Organization`.
 - Mesure : Search Console, Core Web Vitals.
 
+> 🚧 Réalisé sur `dev`, PR à ouvrir.
+
+**Réalisation (11/12/2026)**
+
+Fichiers principaux : `lib/db/schema.ts` + `drizzle/0011_catalog_content.sql` (colonnes de contenu sur `document_type`, tables `testimonial` et `team_member`) ; modules purs `lib/catalog.ts` (sections du catalogue), `lib/service-content.ts` (schéma du contenu, titre et description de référencement), `lib/seo.ts` (URL absolues, JSON-LD échappé), `lib/trust-rules.ts` (schémas, seuil d'affichage des indicateurs) ; server-only `lib/trust.ts`, `lib/sitemap.ts` ; `lib/og-image.tsx` ; actions `app/actions/catalog.ts` ; pages `services` (catalogue), `services/[slug]` (+ `opengraph-image`), `a-propos`, accueil, `admin/demarches/[id]/contenu`, `admin/confiance` ; `app/sitemap.ts`, `app/robots.ts`, `app/opengraph-image.tsx` ; `components/service-content-editor.tsx`, `trust-content-editor.tsx`, `json-ld.tsx` ; `lib/db/seed-catalog.ts`.
+
+Écarts et précisions par rapport au plan :
+- **F1 Catalogue** : navigation par catégorie sur `/services` (ancres `#creer`, `#modifier`…). Les catégories restent gérées en base ; `CATALOG_SECTIONS` fixe l'ordre du plan et le texte d'introduction (comparaison sans casse ni accents), les autres catégories suivent par ordre alphabétique. Ordre dans une catégorie : `document_type.sortOrder`, puis nom. Seed : 18 démarches de démonstration couvrant toutes les lignes du tableau (SARL/SUARL/EI restent regroupées dans `creation-entreprise`), avec formules, frais légaux, questionnaire sur une étape et pièces en phase `documents`. **Montants, délais, questionnaires et pièces indicatifs, à valider par un juriste (D7) avant publication.** Les deux démarches historiques passent dans « Créer » et « Particuliers » (seed seulement : une base existante garde ses catégories, à renommer dans le back-office).
+- **F2 Pages démarches** : colonnes `tagline` (promesse, en plus du plan), `delayLabel`, `includes`, `steps`, `faq`, `seoTitle`, `seoDescription`, `sortOrder` ; édition dans « Page de la démarche » (admin, `adminSaveServiceContent`, audit `DOCUMENT_TYPE_CONTENT_UPDATED`). Sans déroulé saisi, la page affiche le parcours général (questionnaire → compte et paiement → pièces → juriste → documents). Les pièces justificatives (phase `documents`) sont signalées comme demandées après le paiement.
+- **F3 Confiance** : `testimonial` exige la date (jamais future) et la preuve du consentement écrit de l'auteur ; non publié par défaut ; suppression définitive (retrait du consentement), audit `TESTIMONIAL_*`. `team_member` (nom, fonction, titres vérifiables, présentation) ; pas de photo (le stockage Blob est privé). Indicateurs calculés en base (`getTrustStatsRaw`) : dossiers terminés, délai moyen sur 12 mois entre le premier événement `submitted` (sinon `awaiting_documents`) et le premier `completed` ; **masqués sous 10 dossiers** (`TRUST_STATS_MIN_SAMPLE`). Sections témoignages, chiffres et équipe masquées tant qu'il n'y a rien de réel. Accueil repositionné sur l'entreprise (catégories Créer, Modifier, Gérer, Fermer, Protéger), particuliers en second.
+- **F4 Référencement** : `metadataBase` (`NEXT_PUBLIC_APP_URL`) et gabarit de titre « %s — LegalDoc BJ » ; métadonnées et canonique sur toutes les pages publiques (layouts pour les pages client) ; questionnaire `/services/*/commencer`, connexion et inscription non indexés. `sitemap.xml` lu en base à chaque demande (démarches actives, articles publiés non archivés, pages fixes ; les modèles d'actes n'ont pas de page propre). JSON-LD `Organization` (accueil), `Service` + `FAQPage` (démarche), `Article` (ressource), via `components/json-ld.tsx` (échappement de `<`, `>`, `&`, U+2028/2029). Images Open Graph générées (`next/og`). Search Console : `GOOGLE_SITE_VERIFICATION` (facultatif). Core Web Vitals : non instrumenté au-delà de Vercel Analytics (à suivre dans la Search Console).
+
+Tests :
+- Unitaires (`tests/unit/catalog-seo.test.ts`, 12 cas) : échappement JSON-LD, `Service` / `FAQPage`, regroupement du catalogue, schéma du contenu, titre et description de référencement, seuil des indicateurs, consentement des témoignages.
+- Intégration (`tests/integration/catalog.test.ts`, 11 cas) : contenu d'une démarche (admin seulement, nettoyage, audit, refus), témoignages (admin seulement, consentement, publiés seulement, par démarche, masquage et suppression), équipe, indicateurs (délai moyen, seuil), sitemap (démarches inactives et articles non publiés exclus).
+- E2E (`tests/e2e/catalog.spec.ts`) : accueil → catégorie → page démarche → questionnaire ; titre, canonique et JSON-LD ; sitemap et robots ; « Qui sommes-nous ».
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer la migration `0011` (`pnpm db:migrate`).
+- [ ] Faire valider le catalogue (formules, frais, pièces, questionnaires) par un juriste, puis saisir le contenu des pages.
+- [ ] Saisir l'équipe et les premiers témoignages réels (avec consentement écrit).
+- [ ] Déclarer le site dans la Search Console (`GOOGLE_SITE_VERIFICATION`) et y soumettre `/sitemap.xml`.
+- [ ] Ouvrir la PR et obtenir une CI verte.
+
 ---
 
 ## Lot G — Droits réels des abonnements
@@ -504,6 +528,6 @@ Chaque sous-lot n'est fusionné que si :
 | D Formules et frais | 🚧 réalisé sur `dev` : migrations 0008/0009 à appliquer, vraies formules à saisir, PR et E2E à faire | — | 2026-12-10 |
 | E1 Génération d'actes | 🚧 réalisé sur `dev` : migration 0010 à appliquer, modèles à faire valider par un juriste, PR à faire | — | 2026-12-10 |
 | E2 Signature électronique | ⏳ | — | — |
-| F Catalogue et SEO | ⏳ | — | — |
+| F Catalogue et SEO | 🚧 réalisé sur `dev` : migration 0011 à appliquer, catalogue à faire valider par un juriste, équipe et témoignages à saisir, PR à faire | — | 2026-12-11 |
 | G Droits des abonnements | ⏳ | — | — |
 | H Conformité et dette | ⏳ | — | — |

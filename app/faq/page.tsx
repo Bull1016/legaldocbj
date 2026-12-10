@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/site-header"
 import { FaqList, type FaqEntry } from "@/components/faq-list"
 
 export const metadata: Metadata = {
-  title: "Questions fréquentes — LegalDoc BJ",
+  title: "Questions fréquentes",
   description: "Réponses aux questions les plus fréquentes sur les démarches juridiques et administratives au Bénin.",
 }
 

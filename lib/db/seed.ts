@@ -14,6 +14,7 @@ import {
   legalTemplate,
 } from "@/lib/db/schema"
 import type { CategoryDomain } from "@/lib/categories"
+import { CATALOG_SEED, type SeedService } from "@/lib/db/seed-catalog"
 
 /** Identifiant de la catégorie (créée si besoin). Pas de lib/category-store ici : il est server-only. */
 async function categoryId(domain: CategoryDomain, name: string) {
@@ -41,8 +42,28 @@ export async function seedDatabase() {
       name: "Création d'Entreprise (SARL / SUARL / Établissement)",
       slug: "creation-entreprise",
       description: "Pack complet d'immatriculation au RCCM, obtention du N° IFU, déclaration d'établissement et affichage légal.",
-      category: "Création d'entreprise",
-      categoryId: await categoryId("document_type", "Création d'entreprise"),
+      category: "Créer",
+      categoryId: await categoryId("document_type", "Créer"),
+      sortOrder: 10,
+      tagline: "Votre SARL, SUARL ou entreprise individuelle immatriculée, statuts rédigés par un juriste.",
+      delayLabel: "72 heures à 10 jours ouvrés selon la formule",
+      includes: [
+        "Statuts rédigés sur mesure (formules Standard et Express)",
+        "Dépôt du dossier auprès de l'APIEx",
+        "RCCM et IFU transmis dans votre espace",
+        "Échanges avec votre juriste",
+      ],
+      faq: [
+        {
+          question: "Faut-il un capital minimum pour une SARL ?",
+          answer: "L'Acte uniforme OHADA révisé laisse le montant libre pour la SARL au Bénin ; votre juriste vous conseille un montant adapté à votre activité.",
+        },
+        {
+          question: "Dois-je créer un compte pour commencer ?",
+          answer: "Non. Vous répondez au questionnaire sans compte ; le compte et le paiement viennent à la fin, avant le dépôt des pièces.",
+        },
+      ],
+      seoTitle: "Créer une SARL ou SUARL au Bénin en ligne",
       // Prix d'appel : formule Essentiel, frais légaux compris (voir seedCompanyCreationOffers).
       price: 52000,
       createdBy: "system",
@@ -56,8 +77,12 @@ export async function seedDatabase() {
       name: "Casier Judiciaire (Bulletin n°3)",
       slug: "casier-judiciaire",
       description: "Extrait du casier judiciaire délivré par le Ministère de la Justice du Bénin.",
-      category: "Administratif",
-      categoryId: await categoryId("document_type", "Administratif"),
+      category: "Particuliers",
+      categoryId: await categoryId("document_type", "Particuliers"),
+      sortOrder: 10,
+      tagline: "Votre bulletin n°3 demandé en ligne, sans file d'attente.",
+      delayLabel: "3 à 5 jours ouvrés",
+      includes: ["Vérification de votre demande", "Dépôt et retrait du bulletin", "Document disponible dans votre espace"],
       price: 5000,
       createdBy: "system",
     })
@@ -71,6 +96,9 @@ export async function seedDatabase() {
   if (casier) {
     await db.insert(documentOffer).values({ documentTypeId: casier.id, key: "standard", name: "Standard", price: 5000, highlight: true })
   }
+
+  // Catalogue de démonstration (lot F1) : à valider par un juriste avant publication.
+  for (const service of CATALOG_SEED) await seedCatalogService(service)
 
   // Seed Resources (Markdown : le HTML n'est pas interprété)
   const existingArticles = await db.select().from(resourceArticle).limit(1)
@@ -572,4 +600,51 @@ Fait le {{@date}}.`,
       mapping: { ...common, gerant: "manager_name", telephone_gerant: "manager_phone" },
     },
   ])
+}
+
+/** Une démarche du catalogue de démonstration : contenu, questionnaire sur une étape, formules. */
+async function seedCatalogService(service: SeedService) {
+  const { offers, fields, category, ...content } = service
+  const [row] = await db
+    .insert(documentType)
+    .values({
+      ...content,
+      category,
+      categoryId: await categoryId("document_type", category),
+      // Prix d'appel : formule la moins chère, frais légaux compris (recalculé par adminSaveOffers).
+      price: Math.min(...offers.map((o) => o.price + (o.fees ?? []).reduce((sum, f) => sum + f.amount, 0))),
+      createdBy: "system",
+    })
+    .onConflictDoNothing({ target: documentType.slug })
+    .returning({ id: documentType.id })
+  if (!row) return
+
+  const [step] = await db
+    .insert(documentStep)
+    .values({ documentTypeId: row.id, title: "Votre demande", sortOrder: 10 })
+    .returning({ id: documentStep.id })
+  await db.insert(documentField).values(
+    fields.map((field, index) => ({
+      documentTypeId: row.id,
+      stepId: step.id,
+      label: field.label,
+      fieldKey: field.fieldKey,
+      fieldType: field.fieldType,
+      options: field.options ?? null,
+      required: field.required ?? true,
+      helpText: field.helpText ?? null,
+      phase: field.fieldType === "file" || field.documents ? "documents" : "questionnaire",
+      sortOrder: (index + 1) * 10,
+    }))
+  )
+  for (const [index, offer] of offers.entries()) {
+    const { fees, ...values } = offer
+    const [inserted] = await db
+      .insert(documentOffer)
+      .values({ ...values, features: values.features ?? [], highlight: values.highlight ?? false, documentTypeId: row.id, sortOrder: index * 10 })
+      .returning({ id: documentOffer.id })
+    if (fees?.length) {
+      await db.insert(documentFee).values(fees.map((fee, i) => ({ ...fee, offerId: inserted.id, sortOrder: i * 10 })))
+    }
+  }
 }

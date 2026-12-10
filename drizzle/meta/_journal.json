@@ -78,6 +78,13 @@
       "when": 1796941265172,
       "tag": "0010_act_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796943015415,
+      "tag": "0011_catalog_content",
+      "breakpoints": true
     }
   ]
 }

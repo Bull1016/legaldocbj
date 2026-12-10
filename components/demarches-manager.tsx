@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle, Tags, FileSignature } from "lucide-react"
+import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle, Tags, FileSignature, LayoutTemplate } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -368,6 +368,9 @@ export function DemarchesManager({
                     <RowActionsMenu label={`Actions pour « ${item.name} »`}>
                       <DropdownMenuItem onClick={() => openEdit(item)}>
                         <Edit2 className="mr-2 h-4 w-4" aria-hidden="true" /> Modifier
+                      </DropdownMenuItem>
+                      <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/contenu`} />}>
+                        <LayoutTemplate className="mr-2 h-4 w-4" aria-hidden="true" /> Page de la démarche
                       </DropdownMenuItem>
                       <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/champs`} />}>
                         <Sliders className="mr-2 h-4 w-4" aria-hidden="true" /> Configurer les champs

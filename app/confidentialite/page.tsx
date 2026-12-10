@@ -1,4 +1,11 @@
+import type { Metadata } from "next"
 import { SiteHeader } from "@/components/site-header"
+
+export const metadata: Metadata = {
+  title: "Politique de confidentialité",
+  description: "Comment LegalDoc BJ collecte, protège et conserve vos données personnelles.",
+  alternates: { canonical: "/confidentialite" },
+}
 
 export default function ConfidentialitePage() {
   return (

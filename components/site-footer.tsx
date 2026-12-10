@@ -11,7 +11,9 @@ export function SiteFooter() {
           <Logo className="text-base" />
           <p>© {new Date().getFullYear()} LegalDoc BJ. Tous droits réservés.</p>
         </div>
-        <nav className="flex flex-wrap justify-center gap-x-4 gap-y-1" aria-label="Liens légaux">
+        <nav className="flex flex-wrap justify-center gap-x-4 gap-y-1" aria-label="Liens utiles">
+          <Link href="/services" className="hover:text-foreground">Démarches</Link>
+          <Link href="/a-propos" className="hover:text-foreground">Qui sommes-nous</Link>
           <Link href="/mentions-legales" className="hover:text-foreground">Mentions légales</Link>
           <Link href="/cgu" className="hover:text-foreground">CGU</Link>
           <Link href="/confidentialite" className="hover:text-foreground">Confidentialité</Link>
