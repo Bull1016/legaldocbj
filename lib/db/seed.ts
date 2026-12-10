@@ -3,7 +3,10 @@ import { db } from "@/lib/db"
 import {
   contentCategory,
   documentType,
+  documentFee,
   documentField,
+  documentOffer,
+  documentOption,
   documentFieldGroup,
   documentStep,
   resourceArticle,
@@ -39,13 +42,14 @@ export async function seedDatabase() {
       description: "Pack complet d'immatriculation au RCCM, obtention du N° IFU, déclaration d'établissement et affichage légal.",
       category: "Création d'entreprise",
       categoryId: await categoryId("document_type", "Création d'entreprise"),
-      price: 50000,
+      // Prix d'appel : formule Essentiel, frais légaux compris (voir seedCompanyCreationOffers).
+      price: 52000,
       createdBy: "system",
     })
     .onConflictDoNothing({ target: documentType.slug })
     .returning()
 
-  await db
+  const [casier] = await db
     .insert(documentType)
     .values({
       name: "Casier Judiciaire (Bulletin n°3)",
@@ -57,9 +61,14 @@ export async function seedDatabase() {
       createdBy: "system",
     })
     .onConflictDoNothing({ target: documentType.slug })
+    .returning()
 
   if (creation) {
     await seedCompanyCreationQuestionnaire(creation.id)
+    await seedCompanyCreationOffers(creation.id)
+  }
+  if (casier) {
+    await db.insert(documentOffer).values({ documentTypeId: casier.id, key: "standard", name: "Standard", price: 5000, highlight: true })
   }
 
   // Seed Resources (Markdown : le HTML n'est pas interprété)
@@ -226,6 +235,69 @@ Fait à Cotonou, le {{date}}.`,
  * Questionnaire de démonstration d'une création de société : étapes, associés répétables,
  * conditions (apport en nature, gérant non associé). Contenu à faire valider par un juriste (D7).
  */
+/**
+ * Formules de démonstration (lot D). Montants indicatifs, à faire valider (honoraires) et à
+ * vérifier auprès de l'APIEx (frais légaux) avant toute mise en production.
+ */
+async function seedCompanyCreationOffers(documentTypeId: number) {
+  const apiex = { label: "Formalités de création (RCCM, IFU)", amount: 17000, payee: "APIEx" }
+  const offers = [
+    {
+      key: "essentiel",
+      name: "Essentiel",
+      description: "Vous avez déjà vos statuts : nous nous occupons du dossier.",
+      price: 35000,
+      features: ["Vérification de votre dossier", "Dépôt auprès de l'APIEx", "RCCM et IFU transmis dans votre espace"],
+      delayLabel: "10 jours ouvrés",
+      highlight: false,
+    },
+    {
+      key: "standard",
+      name: "Standard",
+      description: "Statuts rédigés sur mesure et dossier complet.",
+      price: 50000,
+      features: ["Statuts rédigés par un juriste", "Dépôt auprès de l'APIEx", "RCCM et IFU transmis dans votre espace", "Échanges illimités avec votre juriste"],
+      delayLabel: "7 jours ouvrés",
+      highlight: true,
+    },
+    {
+      key: "express",
+      name: "Express",
+      description: "Tout le Standard, traité en priorité.",
+      price: 75000,
+      features: ["Tout le contenu de la formule Standard", "Dossier traité en priorité", "Annonce légale incluse"],
+      delayLabel: "72 heures ouvrées",
+      highlight: false,
+    },
+  ]
+  for (const [index, offer] of offers.entries()) {
+    const [row] = await db
+      .insert(documentOffer)
+      .values({ ...offer, documentTypeId, sortOrder: index * 10 })
+      .returning({ id: documentOffer.id })
+    await db.insert(documentFee).values({ ...apiex, offerId: row.id })
+  }
+  await db.insert(documentOption).values([
+    {
+      documentTypeId,
+      key: "domiciliation",
+      name: "Domiciliation du siège (12 mois)",
+      description: "Une adresse à Cotonou pour votre siège social.",
+      price: 30000,
+      sortOrder: 0,
+    },
+    {
+      documentTypeId,
+      key: "annonce_legale",
+      name: "Annonce légale",
+      description: "Publication de l'avis de constitution dans un journal habilité.",
+      price: 15000,
+      offerKeys: ["essentiel", "standard"],
+      sortOrder: 10,
+    },
+  ])
+}
+
 async function seedCompanyCreationQuestionnaire(documentTypeId: number) {
   const [societe, associes, gerance] = await db
     .insert(documentStep)

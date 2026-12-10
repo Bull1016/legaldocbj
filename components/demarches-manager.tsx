@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle } from "lucide-react"
+import { Plus, Edit2, Sliders, Save, X, FileText, AlertCircle, Tags } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -119,7 +119,7 @@ export function DemarchesManager({
     }
 
     const priceValue = Math.round(parseFloat(priceXOF))
-    if (isNaN(priceValue) || priceValue < 0) {
+    if (!editingId && (isNaN(priceValue) || priceValue < 0)) {
       toast.error("Le prix doit être un nombre positif.")
       return
     }
@@ -132,7 +132,6 @@ export function DemarchesManager({
           slug,
           description,
           categoryId,
-          price: priceValue,
           active,
         })
         if (!result.ok) {
@@ -230,19 +229,35 @@ export function DemarchesManager({
                 />
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="demarche-price">Tarif public (en FCFA)</Label>
-                <Input
-                  id="demarche-price"
-                  type="number"
-                  step="1"
-                  min="0"
-                  placeholder="Ex: 50000"
-                  value={priceXOF}
-                  onChange={(e) => setPriceXOF(e.target.value)}
-                  required
-                />
-              </div>
+              {editingId ? (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-sm font-medium">Tarifs</span>
+                  <p className="text-sm text-muted-foreground">
+                    Les honoraires, frais légaux et options se règlent dans{" "}
+                    <Link href={`/admin/demarches/${editingId}/formules`} className="font-medium text-primary underline">
+                      Formules et tarifs
+                    </Link>
+                    .
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="demarche-price">Honoraires de la formule Standard (en FCFA)</Label>
+                  <Input
+                    id="demarche-price"
+                    type="number"
+                    step="1"
+                    min="0"
+                    placeholder="Ex: 50000"
+                    value={priceXOF}
+                    onChange={(e) => setPriceXOF(e.target.value)}
+                    required
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Autres formules, frais légaux et options : dans « Formules et tarifs », après la création.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -293,7 +308,7 @@ export function DemarchesManager({
               <TableRow>
                 <TableHead className="pl-6 font-semibold text-muted-foreground">Nom de la démarche</TableHead>
                 <TableHead className="font-semibold text-muted-foreground">Catégorie</TableHead>
-                <TableHead className="font-semibold text-muted-foreground">Tarif</TableHead>
+                <TableHead className="font-semibold text-muted-foreground">À partir de</TableHead>
                 <TableHead className="font-semibold text-muted-foreground">Champs requis</TableHead>
                 <TableHead className="font-semibold text-muted-foreground">Statut</TableHead>
                 <TableHead className="pr-6 text-right font-semibold text-muted-foreground">Actions</TableHead>
@@ -356,6 +371,9 @@ export function DemarchesManager({
                       </DropdownMenuItem>
                       <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/champs`} />}>
                         <Sliders className="mr-2 h-4 w-4" aria-hidden="true" /> Configurer les champs
+                      </DropdownMenuItem>
+                      <DropdownMenuItem render={<Link href={`/admin/demarches/${item.id}/formules`} />}>
+                        <Tags className="mr-2 h-4 w-4" aria-hidden="true" /> Formules et tarifs
                       </DropdownMenuItem>
                     </RowActionsMenu>
                   </TableCell>

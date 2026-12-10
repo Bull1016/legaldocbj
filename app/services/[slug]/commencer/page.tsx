@@ -7,6 +7,8 @@ import { SiteHeader } from "@/components/site-header"
 import { GuestRequestFlow } from "@/components/request-wizard/guest-request-flow"
 import { getDocumentTypeBySlug } from "@/lib/queries"
 import { loadFormDefinition } from "@/lib/questionnaire"
+import { getPricingCatalog } from "@/lib/offers"
+import { startingPrice } from "@/lib/pricing"
 import { getSessionUser } from "@/lib/session"
 import { formatPrice } from "@/lib/status"
 import { isStaff } from "@/lib/roles"
@@ -31,7 +33,12 @@ export default async function StartServicePage({
   const service = await getDocumentTypeBySlug(slug)
   if (!service) notFound()
 
-  const [definition, user] = await Promise.all([loadFormDefinition(service.id), getSessionUser()])
+  const [definition, pricing, user] = await Promise.all([
+    loadFormDefinition(service.id),
+    getPricingCatalog(service.id),
+    getSessionUser(),
+  ])
+  const fromPrice = startingPrice(pricing) ?? service.price
   // Forme juridique suggérée par le quiz ou le simulateur : préremplie si la démarche la propose.
   const legalFormField = definition.fields.find((f) => f.key === "legal_form" && f.groupId === null)
   const prefill = forme && legalFormField?.options?.includes(forme) ? { legal_form: forme } : undefined
@@ -54,7 +61,10 @@ export default async function StartServicePage({
             )}
             <h1 className="font-serif text-3xl font-semibold text-balance">{service.name}</h1>
           </div>
-          <span className="text-lg font-semibold">{formatPrice(service.price)}</span>
+          <span className="text-lg font-semibold">
+            {pricing.offers.length > 1 && <span className="text-sm font-normal text-muted-foreground">À partir de </span>}
+            {formatPrice(fromPrice)}
+          </span>
         </div>
         <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
           <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
@@ -71,7 +81,7 @@ export default async function StartServicePage({
             <GuestRequestFlow
               documentTypeId={service.publicId}
               slug={service.slug}
-              price={service.price}
+              pricing={pricing}
               definition={definition}
               prefill={prefill}
               signedIn={Boolean(user)}

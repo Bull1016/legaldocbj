@@ -4,7 +4,7 @@ import { and, eq, isNull, ne } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
-import { documentType, request, requestDeliverable, requestEvent, user } from "@/lib/db/schema"
+import { documentOffer, documentType, request, requestDeliverable, requestEvent, user } from "@/lib/db/schema"
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
@@ -289,6 +289,11 @@ const documentTypeSchema = z.object({
 
 type DocumentTypeInput = z.input<typeof documentTypeSchema>
 
+// Modification : le prix ne se change plus ici mais dans les formules (lot D) ; la colonne
+// `price` n'est plus que le prix d'appel recalculé par `adminSaveOffers`.
+const documentTypeUpdateSchema = documentTypeSchema.omit({ price: true })
+type DocumentTypeUpdateInput = z.input<typeof documentTypeUpdateSchema>
+
 export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const me = await requireAdmin()
@@ -317,6 +322,12 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
         })
         .returning({ id: documentType.id, publicId: documentType.publicId })
 
+      // Première formule « Standard » au prix saisi (honoraires), à détailler ensuite dans
+      // « Formules et tarifs ».
+      await tx
+        .insert(documentOffer)
+        .values({ documentTypeId: row.id, key: "standard", name: "Standard", price: input.price, highlight: true })
+
       await createAuditLog(
         {
           actorId: me.id,
@@ -339,11 +350,11 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
   })
 }
 
-export async function adminUpdateDocumentType(id: string, rawInput: DocumentTypeInput): Promise<ActionResult> {
+export async function adminUpdateDocumentType(id: string, rawInput: DocumentTypeUpdateInput): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireAdmin()
     const publicId = publicIdSchema.parse(id)
-    const input = documentTypeSchema.parse(rawInput)
+    const input = documentTypeUpdateSchema.parse(rawInput)
 
     const previousSlug = await db.transaction(async (tx) => {
       const [current] = await tx.select().from(documentType).where(eq(documentType.publicId, publicId)).limit(1)
@@ -366,7 +377,6 @@ export async function adminUpdateDocumentType(id: string, rawInput: DocumentType
           description: input.description || null,
           category: category?.name ?? null,
           categoryId: category?.id ?? null,
-          price: input.price,
           active: input.active,
           updatedAt: new Date(),
         })
@@ -381,8 +391,8 @@ export async function adminUpdateDocumentType(id: string, rawInput: DocumentType
           entityType: "document_type",
           entityId: typeId,
           details: {
-            before: { slug: current.slug, price: current.price, active: current.active, name: current.name },
-            after: { slug: input.slug, price: input.price, active: input.active, name: input.name },
+            before: { slug: current.slug, active: current.active, name: current.name },
+            after: { slug: input.slug, active: input.active, name: input.name },
           },
         },
         tx

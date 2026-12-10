@@ -335,6 +335,37 @@ Reste à faire avant de cocher ✅ :
 
 **Tests** : intégration (montant falsifié refusé, option incompatible refusée, total recalculé côté serveur, webhook vérifie le total figé).
 
+> 🚧 Réalisé sur `dev`, PR à ouvrir.
+
+**Réalisation (10/12/2026)**
+
+Fichiers principaux : `lib/db/schema.ts` + `drizzle/0008_offers_and_fees.sql` (tables, colonnes de la demande, FK et CHECK en `NOT VALID`, reprise des données) et `drizzle/0009_validate_request_offer.sql` ; `lib/pricing.ts` (pur, partagé client/serveur), `lib/offer-rules.ts` (pur, règles du back-office), `lib/offers.ts` (`loadPricingCatalog`, `applyRequestPricing`, server-only) ; `app/actions/offers.ts` (`adminSaveOffers`), `app/actions/requests.ts`, `app/actions/admin.ts` ; `lib/fedapay.ts` (`startRequestPayment`, `processPaymentSuccess`, `PaymentAmountMismatchError`), `app/api/webhooks/fedapay/route.ts` ; `lib/invoices.ts`, `lib/invoice-format.ts` (`splitTaxExcluding`) ; `components/offers-editor.tsx`, `components/request-wizard/offer-picker.tsx`, `components/pricing-breakdown.tsx`, `components/request-wizard/request-wizard.tsx` et `guest-request-flow.tsx` ; pages `admin/demarches/[id]/formules` (nouvelle), `services/[slug]` (+ `commencer`), `dashboard/nouvelle-demande`, `dashboard/demandes/[id]` (+ `modifier`), `admin/demandes/[id]` ; `lib/db/seed.ts` (formules de démonstration).
+
+Écarts et précisions par rapport au plan :
+- Tables `document_offer` (avec `archived` en plus de `active`), `document_fee` (rattachée à la formule, avec `sortOrder`), `document_option` (`offerKeys` vide = toutes les formules). Les clés (`essentiel`, `express`…) servent d'identifiants dans les actions : jamais de montant envoyé par le client.
+- Sur `request` : `offerId` (`ON DELETE SET NULL`), `pricing` (jsonb : copie figée de la formule, des options et des frais légaux, au lieu d'un `selectedOptions` seul), `servicesAmount`, `optionsAmount` (en plus), `feesAmount`, `totalAmount`, avec CHECK `total = honoraires + options + frais`.
+- **Montant figé** : recalculé côté serveur depuis le catalogue (`applyRequestPricing`) à chaque enregistrement, sauvegarde automatique et soumission **tant que la demande est un brouillon non payé** ; ensuite il ne bouge plus (« Infos requises » ignore une formule envoyée). Sans formule envoyée : la sélection enregistrée, sinon la formule mise en avant. Un total modifié annule le paiement en attente (règle existante, appliquée au total).
+- **Webhook** : un paiement approuvé dont le montant diffère du total figé n'est pas validé (`PaymentAmountMismatchError`) ; le webhook répond 400 et alerte (`fedapay-total-demande-incoherent`), aucun numéro de reçu consommé. Cas visé : lien de paiement d'une ancienne sélection payé après un changement d'option (régularisation manuelle).
+- `document_type.price` est conservé comme **prix d'appel** (« à partir de », formule active la moins chère, frais compris), recalculé à chaque enregistrement des formules ; plus aucun calcul de paiement ne le lit. Son retrait est laissé à plus tard (cartes et listes l'utilisent).
+- Création d'une démarche : le prix saisi devient la formule « Standard » ; la modification d'une démarche ne touche plus au prix (lien vers « Formules et tarifs »).
+- Back-office « Formules et tarifs » : formules (ordre, mise en avant unique, points inclus, délai, frais légaux avec bénéficiaire, active/inactive) et options (formules compatibles). Enregistrement en une transaction (démarche verrouillée) : une formule retirée est **archivée** si une demande l'a choisie, supprimée sinon ; frais et options réécrits (les demandes en gardent la copie) ; journal `DOCUMENT_OFFERS_UPDATED`. Au moins une formule active exigée.
+- Client : écran « Formule » en première étape de l'assistant quand il y a un choix (plusieurs formules ou des options), sinon sauté ; options incompatibles retirées au changement de formule ; détail honoraires / options / frais légaux au récapitulatif, sur le détail de la demande (client et back-office) et sur la page publique de la démarche (comparatif des formules). Parcours sans compte : la sélection est conservée dans `localStorage` avec les réponses.
+- **Reçu** (A2) : une ligne par élément (honoraires de la formule, chaque option, chaque frais légal avec son bénéficiaire) si le détail correspond au montant payé, sinon une ligne comme avant. La TVA n'est extraite que des honoraires et options, pas des frais légaux (débours reversés).
+- Migration des données : une formule « Standard » par démarche au prix actuel ; chaque demande existante y est rattachée, montant figé = dernier paiement approuvé s'il existe, sinon le prix actuel (vérifié sur une base contenant des demandes payées, non payées et gratuites).
+- Seed : trois formules de démonstration (Essentiel, Standard, Express, frais APIEx de 17 000 F) et deux options pour la création d'entreprise. **Montants indicatifs**, à faire valider (honoraires) et vérifier auprès de l'APIEx (frais) avant production.
+
+Tests :
+- Unitaires (`tests/unit/pricing.test.ts`, 12 cas) : calcul, refus (formule inconnue, option inconnue, incompatible, en double), sélection par défaut, options incompatibles retirées, prix d'appel, règles du back-office, TVA hors frais légaux.
+- Intégration (`tests/integration/offers.test.ts`, 14 cas) : montant falsifié ignoré, formule inconnue et option incompatible refusées, formule par défaut, recalcul (option ajoutée, tarif modifié) et annulation de l'ancien paiement, montant figé après paiement, démarche gratuite, démarche sans formule active, webhook refusant un montant différent du total figé (alerte, aucun reçu), reçu détaillé avec TVA hors frais, back-office (droits, enregistrement, archivage, incohérences, formule Standard à la création). Helpers de test alignés sur la migration (formule « Standard », montant figé).
+- E2E : `questionnaire.spec.ts` (choix Express + option, option incompatible masquée, détail au récapitulatif, montant du bouton et du reçu) et `guest-flow.spec.ts` (écran « Formule », sélection conservée au rechargement) adaptés. Non lancés en local (navigateurs Playwright absents) ; vérifié à la main sur une base locale (éditeur des formules, choix de formule et sauvegarde automatique, détail de la demande, page publique).
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer les migrations `0008` puis `0009` (`pnpm db:migrate`).
+- [ ] Ouvrir la PR et obtenir une CI verte (dont l'E2E).
+- [ ] Saisir les vraies formules, frais légaux (montants APIEx / greffe / notaire) et options de chaque démarche dans « Formules et tarifs ».
+- [ ] V2 (D3) : frais légaux calculés selon le capital (logique du simulateur).
+- [ ] Retirer `document_type.price` quand plus aucun affichage ne l'utilise (remplacer par `startingPrice`).
+
 ---
 
 ## Lot E — Génération des actes et signature
@@ -442,7 +473,7 @@ Chaque sous-lot n'est fusionné que si :
 | A3 Messagerie, WhatsApp | 🚧 réalisé sur `dev` : migration à appliquer, numéro WhatsApp à fournir (D8), PR et E2E à faire | — | 2026-12-09 |
 | B Moteur de questionnaire | 🚧 réalisé sur `dev` : migrations 0004/0005 à appliquer, PR et E2E à faire ; `phase` exploitée au lot C | — | 2026-12-10 |
 | C Parcours sans compte | 🚧 réalisé sur `dev` : migrations 0006/0007 à appliquer, PR et E2E à faire | — | 2026-12-10 |
-| D Formules et frais | ⏳ | — | — |
+| D Formules et frais | 🚧 réalisé sur `dev` : migrations 0008/0009 à appliquer, vraies formules à saisir, PR et E2E à faire | — | 2026-12-10 |
 | E1 Génération d'actes | ⏳ | — | — |
 | E2 Signature électronique | ⏳ | — | — |
 | F Catalogue et SEO | ⏳ | — | — |

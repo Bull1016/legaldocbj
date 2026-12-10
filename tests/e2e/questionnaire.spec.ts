@@ -7,6 +7,16 @@ test("création de SARL à deux associés, avec conditions et sauvegarde automat
   await page.goto("/dashboard/nouvelle-demande?service=creation-entreprise")
   await waitForHydration(page)
 
+  // Écran « Formule » (lot D) : Standard recommandée par défaut ; l'annonce légale n'est
+  // pas proposée avec Express.
+  await expect(page.getByRole("heading", { name: "Choisissez votre formule" })).toBeVisible()
+  await expect(page.locator("#offer-standard")).toBeChecked()
+  await expect(page.getByText("Annonce légale", { exact: true })).toBeVisible()
+  await page.locator("#offer-express").check()
+  await expect(page.getByText("Annonce légale", { exact: true })).toHaveCount(0)
+  await page.getByText("Domiciliation du siège (12 mois)").click()
+  await page.getByRole("button", { name: /Suivant/ }).click()
+
   // Étape 1 — La société
   await expect(page.getByRole("heading", { name: "La société" })).toBeVisible()
   await page.getByRole("button", { name: /Suivant/ }).click()
@@ -61,8 +71,12 @@ test("création de SARL à deux associés, avec conditions et sauvegarde automat
   await page.getByLabel(/Je certifie l'exactitude/).check()
   await page.getByRole("button", { name: /Suivant/ }).click()
 
-  // Récapitulatif
+  // Récapitulatif : formule, option et frais légaux détaillés (75 000 + 30 000 + 17 000).
   await expect(page.getByRole("heading", { name: "Récapitulatif" })).toBeVisible()
+  await expect(page.getByText("Honoraires – formule Express")).toBeVisible()
+  await expect(page.getByText("Option – Domiciliation du siège (12 mois)")).toBeVisible()
+  await expect(page.getByText(/Frais légaux – Formalités de création/)).toBeVisible()
+  await expect(page.getByRole("button", { name: /Soumettre et payer 122\s000/ })).toBeVisible()
   await expect(page.getByText("Associé 2")).toBeVisible()
   await expect(page.getByText("+229 01 66 00 11 22")).toBeVisible()
   await page.getByRole("button", { name: /Soumettre et payer/ }).click()
@@ -77,4 +91,7 @@ test("création de SARL à deux associés, avec conditions et sauvegarde automat
   await expect(page.getByRole("cell", { name: "Koffi Agbo" })).toBeVisible()
   await expect(page.getByRole("cell", { name: "Un véhicule utilitaire" })).toBeVisible()
   await expect(page.getByText("Jean Houngbo")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Formule et montant" })).toBeVisible()
+  // Reçu détaillé : honoraires, option et frais légaux.
+  await expect(page.getByRole("link", { name: /Reçu LDB-\d{4}-\d{6} \(122\s000/ })).toBeVisible()
 })

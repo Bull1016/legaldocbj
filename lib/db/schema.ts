@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 import type { VisibleIf } from "@/lib/form-logic"
+import type { PricingSnapshot } from "@/lib/pricing"
 
 // ---------------------------------------------------------------------------
 // Better Auth tables (column names must stay camelCase to match Better Auth)
@@ -143,6 +144,9 @@ export const documentType = pgTable(
   description: text("description"),
   category: text("category"),
   categoryId: integer("categoryId").references(() => contentCategory.id, { onDelete: "restrict" }),
+  // Prix d'appel (« à partir de ») : formule active la moins chère, frais légaux compris.
+  // Recalculé à chaque enregistrement des formules (lot D) ; le montant payé vient de la
+  // formule choisie sur la demande, jamais de cette colonne.
   price: integer("price").notNull().default(0), // in XOF
   active: boolean("active").notNull().default(true),
   country: text("country").notNull().default("BJ"),
@@ -151,6 +155,84 @@ export const documentType = pgTable(
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
   (table) => [check("document_type_price_check", sql`${table.price} >= 0`)]
+)
+
+// Formules d'une démarche (Essentiel / Standard / Express…, lot D) : honoraires, contenu,
+// délai. Une formule retirée encore choisie par une demande est archivée, pas supprimée.
+export const documentOffer = pgTable(
+  "document_offer",
+  {
+    id: serial("id").primaryKey(),
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    documentTypeId: integer("documentTypeId")
+      .notNull()
+      .references(() => documentType.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    price: integer("price").notNull().default(0), // honoraires, XOF
+    features: jsonb("features").$type<string[]>().notNull().default([]),
+    delayLabel: text("delayLabel"),
+    highlight: boolean("highlight").notNull().default(false),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("document_offer_document_type_id_idx").on(table.documentTypeId),
+    uniqueIndex("document_offer_active_key_idx")
+      .on(table.documentTypeId, table.key)
+      .where(sql`${table.archived} = false`),
+    check("document_offer_price_check", sql`${table.price} >= 0`),
+  ]
+)
+
+// Frais légaux d'une formule (débours encaissés puis reversés, décisions D3/D4) : forfait fixe.
+// Recréés à chaque enregistrement : les demandes en gardent une copie figée.
+export const documentFee = pgTable(
+  "document_fee",
+  {
+    id: serial("id").primaryKey(),
+    offerId: integer("offerId")
+      .notNull()
+      .references(() => documentOffer.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    amount: integer("amount").notNull(),
+    payee: text("payee"), // APIEx, greffe, notaire…
+    sortOrder: integer("sortOrder").notNull().default(0),
+  },
+  (table) => [
+    index("document_fee_offer_id_idx").on(table.offerId),
+    check("document_fee_amount_check", sql`${table.amount} >= 0`),
+  ]
+)
+
+// Options payantes d'une démarche (traitement express, domiciliation, annonce légale…).
+// `offerKeys` vide = compatible avec toutes les formules.
+export const documentOption = pgTable(
+  "document_option",
+  {
+    id: serial("id").primaryKey(),
+    publicId: uuid("publicId").notNull().defaultRandom().unique(),
+    documentTypeId: integer("documentTypeId")
+      .notNull()
+      .references(() => documentType.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    price: integer("price").notNull().default(0),
+    offerKeys: jsonb("offerKeys").$type<string[]>().notNull().default([]),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("document_option_key_idx").on(table.documentTypeId, table.key),
+    check("document_option_price_check", sql`${table.price} >= 0`),
+  ]
 )
 
 // Étapes du questionnaire d'une démarche (un écran par étape côté client).
@@ -274,6 +356,14 @@ export const request = pgTable(
     // Relances d'un brouillon non payé (cron quotidien, J+1 puis J+3) : nombre envoyé et date du dernier.
     draftReminderCount: integer("draftReminderCount").notNull().default(0),
     draftReminderSentAt: timestamp("draftReminderSentAt"),
+    // Formule et options choisies, montants figés au moment du choix (lot D) : recalculés
+    // côté serveur tant que la demande est un brouillon non payé, puis jamais modifiés.
+    offerId: integer("offerId").references((): AnyPgColumn => documentOffer.id, { onDelete: "set null" }),
+    pricing: jsonb("pricing").$type<PricingSnapshot>(),
+    servicesAmount: integer("servicesAmount").notNull().default(0),
+    optionsAmount: integer("optionsAmount").notNull().default(0),
+    feesAmount: integer("feesAmount").notNull().default(0),
+    totalAmount: integer("totalAmount").notNull().default(0),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
@@ -286,6 +376,10 @@ export const request = pgTable(
       sql`${table.status} in ('draft', 'awaiting_documents', 'submitted', 'in_review', 'need_info', 'completed', 'rejected')`
     ),
     check("request_payment_status_check", sql`${table.paymentStatus} in ('unpaid', 'pending', 'paid')`),
+    check(
+      "request_amounts_check",
+      sql`${table.servicesAmount} >= 0 and ${table.optionsAmount} >= 0 and ${table.feesAmount} >= 0 and ${table.totalAmount} = ${table.servicesAmount} + ${table.optionsAmount} + ${table.feesAmount}`
+    ),
   ]
 )
 

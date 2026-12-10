@@ -57,6 +57,20 @@
       "when": 1796899374506,
       "tag": "0007_validate_request_status",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796934203573,
+      "tag": "0008_offers_and_fees",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796934219892,
+      "tag": "0009_validate_request_offer",
+      "breakpoints": true
     }
   ]
 }

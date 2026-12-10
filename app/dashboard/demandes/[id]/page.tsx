@@ -16,6 +16,7 @@ import { formatFileSize } from "@/lib/utils"
 import { RequestMessages } from "@/components/request-messages"
 import { RequestAnswersView } from "@/components/request-answers-view"
 import { canMessageOnStatus } from "@/lib/messages"
+import { PricingBreakdown } from "@/components/pricing-breakdown"
 
 
 export default async function RequestDetailPage({
@@ -33,7 +34,8 @@ export default async function RequestDetailPage({
 
   const { request: req, documentType, values, events, definition, deliverables, invoices, messages } = detail
   const canSubmit = req.status === "draft" || req.status === "need_info"
-  const price = documentType?.price ?? 0
+  // Total figé sur la demande (formule, options, frais légaux : lot D).
+  const price = req.totalAmount
   const awaitingPayment = req.status === "draft" && price > 0 && req.paymentStatus !== "paid"
 
   return (
@@ -189,6 +191,19 @@ export default async function RequestDetailPage({
           />
         </Card>
 
+        <div className="flex flex-col gap-6">
+        {req.pricing && (
+          <Card className="p-6">
+            <h3 className="font-serif text-lg font-semibold">Formule et montant</h3>
+            <Separator className="my-4" />
+            <PricingBreakdown snapshot={req.pricing} total={req.totalAmount} />
+            {req.status === "draft" && req.paymentStatus !== "paid" && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Vous pouvez changer de formule ou d&apos;options en modifiant votre demande, jusqu&apos;au paiement.
+              </p>
+            )}
+          </Card>
+        )}
         <Card className="p-6">
           <h3 className="font-serif text-lg font-semibold">Historique</h3>
           <Separator className="my-4" />
@@ -207,6 +222,7 @@ export default async function RequestDetailPage({
             ))}
           </ol>
         </Card>
+        </div>
       </div>
     </DashboardShell>
   )

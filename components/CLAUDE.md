@@ -19,6 +19,7 @@ Chargé quand on touche aux composants. `components/ui` = composants shadcn **Ba
 ## Composants métier notables
 
 - `request-wizard/` : assistant de demande en étapes (création, brouillon, « Infos requises », aperçu admin avec `preview`, dépôt des pièces avec `mode="documents"`, prop `phase`). Validation via `lib/request-schema.ts`, jamais de règle propre. `guest-request-flow.tsx` : parcours sans compte (état dans `localStorage`, lu seulement après hydratation ; connexion / inscription dans le parcours via `submitOverride`).
+- Lot D : `request-wizard/offer-picker.tsx` (écran « Formule », premier écran de l'assistant s'il y a un choix ; prop `pricing` de l'assistant), `pricing-breakdown.tsx` (détail honoraires / options / frais légaux), `offers-editor.tsx` (back-office « Formules et tarifs »). Calculs via `lib/pricing.ts`, jamais dans le composant.
 - `questionnaire-editor/` : éditeur admin des étapes, blocs, champs et conditions (`ConditionEditor`), avec aperçu client.
 - `request-answers-view.tsx` : réponses d'une demande par étape, blocs en tableau (client et back-office).
 

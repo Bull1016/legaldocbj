@@ -9,6 +9,8 @@ Chargé quand on écrit ou lance des tests.
 | `e2e/` | Playwright, lance `pnpm dev` sur `:3200`, base vidée. Comptes dans `users.ts`, base préparée par `prepare-db.ts` | `E2E_DATABASE_URL=… pnpm test:e2e` |
 | `stubs/` | Remplacements de modules pour les tests | — |
 
+Lot D : `unit/pricing.test.ts`, `integration/offers.test.ts` (montant recalculé et figé, options incompatibles, webhook et total figé, reçu détaillé, back-office des formules). `helpers.createDocumentType` crée une formule « Standard » et `helpers.createRequest` fige le montant, comme la migration 0008.
+
 Lot C : `integration/documents-flow.test.ts` (pièces après paiement, transitions, relances, désinscription), `e2e/guest-flow.spec.ts` (visiteur → connexion dans le parcours → paiement simulé → pièces attendues ; le téléversement réel n'est pas joué en E2E).
 
 ## Règles

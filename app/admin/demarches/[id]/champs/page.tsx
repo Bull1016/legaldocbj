@@ -5,6 +5,7 @@ import { db } from "@/lib/db"
 import { documentType } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
 import { loadFormDefinition } from "@/lib/questionnaire"
+import { getPricingCatalog } from "@/lib/offers"
 import { QuestionnaireEditor } from "@/components/questionnaire-editor/questionnaire-editor"
 
 export const dynamic = "force-dynamic"
@@ -28,14 +29,14 @@ export default async function DemarcheFieldsPage({
 
   if (!docType) notFound()
 
-  const definition = await loadFormDefinition(docType.id)
+  const [definition, pricing] = await Promise.all([loadFormDefinition(docType.id), getPricingCatalog(docType.id)])
 
   return (
     <QuestionnaireEditor
       documentTypeId={docType.publicId}
       documentTypeName={docType.name}
       definition={definition}
-      price={docType.price}
+      pricing={pricing}
     />
   )
 }

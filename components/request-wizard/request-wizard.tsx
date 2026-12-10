@@ -25,15 +25,39 @@ import { answersToActionInput, withInitialGroupItems } from "@/lib/request-answe
 import { displayFieldValue, groupErrorKey, hasErrors, slotKey, validateAnswers } from "@/lib/request-schema"
 import { formatPrice, type FieldPhase } from "@/lib/status"
 import { useHydrated } from "@/lib/use-hydrated"
+import {
+  compatibleOptionKeys,
+  computePricing,
+  defaultSelection,
+  hasPricingChoice,
+  type PricingCatalog,
+  type PricingResult,
+  type PricingSelection,
+} from "@/lib/pricing"
+import { PricingBreakdown } from "@/components/pricing-breakdown"
 import { ACCEPTED_UPLOAD_TYPES, FieldInput } from "./field-input"
+import { OfferPicker } from "./offer-picker"
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 const NO_COMPANY = "__none__"
 /** Position de l'écran de récapitulatif (après la dernière étape). */
 const SUMMARY = "__summary__"
+/** Position de l'écran « Formule » (avant la première étape, lot D). */
+const OFFER = "__offer__"
 
-/** Position enregistrable de l'assistant : étape (id, null pour « Informations ») ou récapitulatif. */
-export type WizardPosition = number | null | "summary"
+/**
+ * Position enregistrable de l'assistant : étape (id, null pour « Informations »),
+ * choix de la formule ou récapitulatif.
+ */
+export type WizardPosition = number | null | "offer" | "summary"
+
+/** Sélection valide pour ce catalogue (options incompatibles retirées), sinon la formule par défaut. */
+function initialPricingSelection(catalog: PricingCatalog, initial: PricingSelection | null | undefined): PricingSelection | null {
+  if (initial && catalog.offers.some((o) => o.key === initial.offerKey)) {
+    return { offerKey: initial.offerKey, optionKeys: compatibleOptionKeys(catalog, initial.offerKey, initial.optionKeys) }
+  }
+  return defaultSelection(catalog)
+}
 
 export type RequestWizardProps = {
   userId: string
@@ -49,7 +73,15 @@ export type RequestWizardProps = {
   initialStepId?: number | null
   /** Ouvrir directement le récapitulatif (ex. « Infos requises »). */
   startAtSummary?: boolean
+  /** Montant affiché sans catalogue de formules (aperçu, « Infos requises »). */
   price?: number
+  /**
+   * Formules et options de la démarche (lot D) : écran « Formule » en premier (s'il y a un
+   * choix) et détail du montant au récapitulatif. Absent quand le montant est figé (payé).
+   */
+  pricing?: PricingCatalog
+  /** Formule et options déjà choisies (brouillon, parcours sans compte). */
+  initialSelection?: PricingSelection | null
   /** Faux si la demande est déjà payée (ex. « Infos requises »). */
   needsPayment?: boolean
   /** Sauvegarde automatique à chaque changement d'étape (brouillons seulement). */
@@ -69,12 +101,15 @@ export type RequestWizardProps = {
    */
   mode?: "request" | "documents"
   /** Appelé à chaque changement de réponses ou d'étape (conservation dans le navigateur). */
-  onStateChange?: (state: { answers: Answers; position: WizardPosition }) => void
+  onStateChange?: (state: { answers: Answers; position: WizardPosition; selection: PricingSelection | null }) => void
   /**
    * Remplace l'enregistrement au récapitulatif (parcours sans compte) : appelé avec des
    * réponses valides ; sans bouton « brouillon » ni sauvegarde automatique.
    */
-  submitOverride?: { label: string; onSubmit: (answers: Answers, stepId: number | null) => Promise<void> | void }
+  submitOverride?: {
+    label: string | ((total: number) => string)
+    onSubmit: (answers: Answers, stepId: number | null, selection: PricingSelection | null) => Promise<void> | void
+  }
 }
 
 export function RequestWizard({
@@ -87,7 +122,9 @@ export function RequestWizard({
   initialStepId = null,
   startAtSummary = false,
   price = 0,
-  needsPayment = price > 0,
+  pricing,
+  initialSelection,
+  needsPayment = true,
   autosave: autosaveProp = true,
   companies = [],
   preview = false,
@@ -111,6 +148,14 @@ export function RequestWizard({
   const [companyId, setCompanyId] = useState<string>(NO_COMPANY)
   const [busy, setBusy] = useState<false | "step" | "submit" | "draft">(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
+  const [selection, setSelection] = useState<PricingSelection | null>(() =>
+    pricing ? initialPricingSelection(pricing, initialSelection) : null
+  )
+  const showOffer = Boolean(pricing && hasPricingChoice(pricing)) && !documentsMode
+  // Même calcul que le serveur ; le montant payé reste celui recalculé côté serveur.
+  const priced = pricing && selection ? computePricing(pricing, selection) : null
+  const pricingResult: PricingResult | null = priced?.ok ? priced.pricing : null
+  const total = pricing ? (pricingResult?.totalAmount ?? 0) : price
 
   const resolved = useMemo(
     () => restrictToPhase(resolveForm(definition, answers, layout), phase),
@@ -120,26 +165,35 @@ export function RequestWizard({
 
   const [position, setPosition] = useState<string>(() => {
     if (startAtSummary) return SUMMARY
+    // Nouvelle demande : la formule d'abord (une reprise repart de l'étape enregistrée).
+    if (showOffer && initialStepId === null && !requestId) return OFFER
     const first = visibleSteps(restrictToPhase(resolveForm(definition, withInitialGroupItems(definition, initialAnswers), layout), phase))
     if (first.length === 0) return SUMMARY
     const resume = initialStepId !== null ? first.find((s) => s.step.id === initialStepId) : undefined
     return (resume ?? first[0]).key
   })
 
-  const onSummary = position === SUMMARY || steps.length === 0
+  const onOffer = showOffer && position === OFFER
+  const onSummary = !onOffer && (position === SUMMARY || steps.length === 0)
   const found = steps.findIndex((s) => s.key === position)
   // Étape devenue masquée : retour à la première.
   const currentIndex = onSummary ? steps.length : Math.max(0, found)
-  const current: ResolvedStep | undefined = onSummary ? undefined : steps[currentIndex]
+  const current: ResolvedStep | undefined = onSummary || onOffer ? undefined : steps[currentIndex]
   const isEditing = Boolean(requestId)
+  /** Rang de l'écran affiché, écran « Formule » compris. */
+  const screenIndex = onOffer ? 0 : currentIndex + (showOffer ? 1 : 0)
 
   useEffect(() => {
     if (!onStateChange) return
-    const where: WizardPosition = position === SUMMARY ? "summary" : (steps.find((s) => s.key === position)?.step.id ?? null)
-    onStateChange({ answers, position: where })
+    const where: WizardPosition =
+      position === SUMMARY ? "summary" : position === OFFER ? "offer" : (steps.find((s) => s.key === position)?.step.id ?? null)
+    onStateChange({ answers, position: where, selection })
     // `steps` dérive de `answers` : inutile dans les dépendances.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answers, position, onStateChange])
+  }, [answers, position, selection, onStateChange])
+
+  /** Formule et options envoyées aux actions (des clés : le serveur recalcule le montant). */
+  const pricingPayload = selection ? { offer: selection.offerKey, options: selection.optionKeys } : {}
 
   // -------------------------------------------------------------------------
   // Saisie
@@ -233,12 +287,13 @@ export function RequestWizard({
   /** Sauvegarde automatique du brouillon ; renvoie faux si elle a échoué. */
   async function autosaveDraft(nextKey: string): Promise<boolean> {
     if (!autosave) return true
-    const lastStep = nextKey === SUMMARY ? steps[steps.length - 1]?.key : nextKey
+    const lastStep = nextKey === SUMMARY ? steps[steps.length - 1]?.key : nextKey === OFFER ? undefined : nextKey
     const result = await saveDraftStepAction({
       id: draftId,
       documentTypeId,
       companyId: companyId === NO_COMPANY ? null : companyId,
       ...answersToActionInput(definition, answers, fileNames),
+      ...pricingPayload,
       stepId: lastStep ? stepIdOf(lastStep) : null,
     })
     if (!result.ok) {
@@ -278,16 +333,32 @@ export function RequestWizard({
     scrollToTop()
   }
 
-  const goNext = () => move(steps[currentIndex + 1]?.key ?? SUMMARY, "submit")
+  /** Sortie de l'écran « Formule » : sélection contrôlée, brouillon enregistré. */
+  async function leaveOffer() {
+    if (priced && !priced.ok) {
+      toast.error(priced.error)
+      return
+    }
+    const nextKey = steps[0]?.key ?? SUMMARY
+    setBusy("step")
+    const ok = await autosaveDraft(nextKey)
+    setBusy(false)
+    if (!ok) return
+    setPosition(nextKey)
+    scrollToTop()
+  }
+
+  const goNext = () => (onOffer ? leaveOffer() : move(steps[currentIndex + 1]?.key ?? SUMMARY, "submit"))
   const goBack = () => {
     if (onSummary) {
       const last = steps[steps.length - 1]
-      if (last) setPosition(last.key)
+      setPosition(last ? last.key : OFFER)
       scrollToTop()
       return
     }
     const prev = steps[currentIndex - 1]
     if (prev) move(prev.key, "draft")
+    else if (showOffer) move(OFFER, "draft")
   }
 
   function goToStep(key: string) {
@@ -301,6 +372,11 @@ export function RequestWizard({
       return
     }
     const mode = submit ? "submit" : "draft"
+    if (priced && !priced.ok) {
+      toast.error(priced.error)
+      if (showOffer) setPosition(OFFER)
+      return
+    }
     const full = validateAnswers(definition, answers, { mode, layout, phase })
     if (hasErrors(full)) {
       setErrors(full.errors)
@@ -320,7 +396,7 @@ export function RequestWizard({
     if (submitOverride) {
       setBusy("submit")
       try {
-        await submitOverride.onSubmit(answers, current ? current.step.id : (steps[steps.length - 1]?.step.id ?? null))
+        await submitOverride.onSubmit(answers, current ? current.step.id : (steps[steps.length - 1]?.step.id ?? null), selection)
       } finally {
         setBusy(false)
       }
@@ -352,6 +428,7 @@ export function RequestWizard({
     try {
       const payload = {
         ...answersToActionInput(definition, answers, fileNames),
+        ...pricingPayload,
         stepId: current ? current.step.id : (steps[steps.length - 1]?.step.id ?? null),
         submit,
       }
@@ -402,14 +479,21 @@ export function RequestWizard({
   // -------------------------------------------------------------------------
 
   const disabled = !hydrated || busy !== false
-  const totalScreens = steps.length + 1
+  const totalScreens = steps.length + 1 + (showOffer ? 1 : 0)
   const submitLabel = submitOverride
-    ? submitOverride.label
+    ? typeof submitOverride.label === "function"
+      ? submitOverride.label(total)
+      : submitOverride.label
     : documentsMode
       ? "Transmettre mes pièces"
-      : needsPayment && price > 0
-        ? `Soumettre et payer ${formatPrice(price)}`
+      : needsPayment && total > 0
+        ? `Soumettre et payer ${formatPrice(total)}`
         : "Soumettre ma demande"
+  const screens = [
+    ...(showOffer ? [{ key: OFFER, title: "Formule" }] : []),
+    ...steps.map((s) => ({ key: s.key, title: s.step.title })),
+    { key: SUMMARY, title: "Récapitulatif" },
+  ]
   const draftLabel = documentsMode
     ? "Enregistrer sans transmettre"
     : isEditing && !autosave
@@ -418,11 +502,11 @@ export function RequestWizard({
 
   return (
     <div ref={topRef} className="flex scroll-mt-24 flex-col gap-6">
-      {steps.length > 0 && (
+      {screens.length > 1 && (
         <nav aria-label="Étapes du questionnaire" className="flex flex-col gap-3">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>
-              {onSummary ? "Récapitulatif" : `Étape ${currentIndex + 1} sur ${steps.length}`}
+              {onSummary ? "Récapitulatif" : `Étape ${screenIndex + 1} sur ${screens.length - 1}`}
             </span>
             {autosave && savedAt && (
               <span className="inline-flex items-center gap-1" aria-live="polite">
@@ -435,25 +519,25 @@ export function RequestWizard({
             role="progressbar"
             aria-valuemin={1}
             aria-valuemax={totalScreens}
-            aria-valuenow={currentIndex + 1}
+            aria-valuenow={screenIndex + 1}
             aria-label="Progression"
           >
-            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${((currentIndex + 1) / totalScreens) * 100}%` }} />
+            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${((screenIndex + 1) / totalScreens) * 100}%` }} />
           </div>
           <ol className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            {[...steps.map((s) => ({ key: s.key, title: s.step.title })), { key: SUMMARY, title: "Récapitulatif" }].map((s, i) => (
+            {screens.map((s, i) => (
               <li
                 key={s.key}
-                aria-current={i === currentIndex ? "step" : undefined}
+                aria-current={i === screenIndex ? "step" : undefined}
                 className={
-                  i === currentIndex
+                  i === screenIndex
                     ? "font-semibold text-foreground"
-                    : i < currentIndex
+                    : i < screenIndex
                       ? "text-muted-foreground"
                       : "text-muted-foreground/70"
                 }
               >
-                {i < currentIndex && <Check className="mr-1 inline h-3 w-3" aria-hidden="true" />}
+                {i < screenIndex && <Check className="mr-1 inline h-3 w-3" aria-hidden="true" />}
                 {s.title}
               </li>
             ))}
@@ -461,7 +545,9 @@ export function RequestWizard({
         </nav>
       )}
 
-      {current ? (
+      {onOffer && pricing && selection ? (
+        <OfferPicker catalog={pricing} selection={selection} onChange={setSelection} disabled={disabled || preview} />
+      ) : current ? (
         <section className="flex flex-col gap-5" aria-labelledby="wizard-step-title">
           <div>
             <h3 id="wizard-step-title" className="font-serif text-xl font-semibold">
@@ -570,6 +656,22 @@ export function RequestWizard({
           onEdit={goToStep}
           disabled={disabled}
           documentsMode={documentsMode}
+          pricing={
+            pricingResult && !documentsMode ? (
+              <div className="rounded-lg border p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="font-semibold">Formule et montant</h4>
+                  {showOffer && (
+                    <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={() => goToStep(OFFER)} disabled={disabled}>
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Modifier
+                      <span className="sr-only"> la formule</span>
+                    </Button>
+                  )}
+                </div>
+                <PricingBreakdown className="mt-3" snapshot={pricingResult.snapshot} total={pricingResult.totalAmount} />
+              </div>
+            ) : null
+          }
           companySelect={
             !isEditing && companies.length > 0 && steps.length === 0 ? (
               <CompanySelect companies={companies} value={companyId} onChange={setCompanyId} />
@@ -579,7 +681,7 @@ export function RequestWizard({
       )}
 
       <div className="flex flex-wrap items-center gap-3 border-t pt-5">
-        {(currentIndex > 0 || (onSummary && steps.length > 0)) && (
+        {screenIndex > 0 && (
           <Button type="button" variant="ghost" className="gap-1.5" onClick={goBack} disabled={disabled}>
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Précédent
           </Button>
@@ -646,6 +748,7 @@ function Summary({
   disabled,
   companySelect,
   documentsMode,
+  pricing,
 }: {
   steps: ResolvedStep[]
   answers: Answers
@@ -655,6 +758,7 @@ function Summary({
   disabled: boolean
   companySelect: React.ReactNode
   documentsMode: boolean
+  pricing: React.ReactNode
 }) {
   const show = (type: string, value: string | undefined) =>
     value ? (type === "file" ? (fileNames[value] ?? "Fichier joint") : displayFieldValue({ type: type as never }, value)) : "—"
@@ -674,6 +778,7 @@ function Summary({
         </p>
       </div>
       {companySelect}
+      {pricing}
       {steps.map((step) => (
         <div key={step.key} className="rounded-lg border p-4">
           <div className="flex items-center justify-between gap-3">

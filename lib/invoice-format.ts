@@ -23,3 +23,13 @@ export function splitTax(total: number, taxRate: number): { subtotal: number; ta
   const subtotal = Math.round((total * 100) / (100 + taxRate))
   return { subtotal, taxAmount: total - subtotal }
 }
+
+/**
+ * Comme `splitTax`, mais une part du total (frais légaux : débours reversés tels quels,
+ * lot D) est hors du champ de la taxe : la taxe n'est extraite que du reste.
+ */
+export function splitTaxExcluding(total: number, nonTaxable: number, taxRate: number): { subtotal: number; taxAmount: number } {
+  const taxable = Math.max(0, total - Math.min(Math.max(nonTaxable, 0), total))
+  const { taxAmount } = splitTax(taxable, taxRate)
+  return { subtotal: total - taxAmount, taxAmount }
+}

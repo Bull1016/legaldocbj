@@ -25,6 +25,9 @@ test("visiteur : questionnaire sans compte, connexion dans le parcours, paiement
   // Arrivée depuis le quiz : forme juridique préremplie.
   await page.goto("/services/creation-entreprise/commencer?forme=SARL")
   await waitForHydration(page)
+  // Formule d'abord (lot D) : la formule recommandée convient.
+  await expect(page.getByRole("heading", { name: "Choisissez votre formule" })).toBeVisible()
+  await page.getByRole("button", { name: /Suivant/ }).click()
   await expect(page.getByRole("heading", { name: "La société" })).toBeVisible()
   await expect(page.getByRole("combobox", { name: /Forme juridique/ })).toContainText("SARL")
   // Aucune pièce jointe dans le questionnaire : elles sont demandées après le paiement.
@@ -86,6 +89,8 @@ test("visiteur : questionnaire sans compte, connexion dans le parcours, paiement
 test("visiteur : création de compte dans le parcours, confirmation d'e-mail demandée", async ({ page }) => {
   await page.goto("/services/creation-entreprise/commencer")
   await waitForHydration(page)
+  await page.locator("#offer-essentiel").check()
+  await page.getByRole("button", { name: /Suivant/ }).click()
   await fillSociete(page)
   await page.getByRole("combobox", { name: /Forme juridique/ }).click()
   await page.getByRole("option", { name: "SUARL", exact: true }).click()
@@ -108,4 +113,6 @@ test("visiteur : création de compte dans le parcours, confirmation d'e-mail dem
   await waitForHydration(page)
   await expect(page.getByRole("heading", { name: "Récapitulatif" })).toBeVisible()
   await expect(page.getByText("Kora Services")).toBeVisible()
+  // La formule choisie est conservée avec les réponses.
+  await expect(page.getByText("Honoraires – formule Essentiel")).toBeVisible()
 })

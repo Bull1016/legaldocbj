@@ -14,10 +14,27 @@ import {
   type InvoiceLine,
 } from "@/lib/db/schema"
 import { getInvoiceTaxRate, getIssuerInfo } from "@/lib/company-info"
-import { formatInvoiceNumber, invoiceYear, splitTax } from "@/lib/invoice-format"
+import { formatInvoiceNumber, invoiceYear, splitTaxExcluding } from "@/lib/invoice-format"
 import { getPlan, SUBSCRIPTION_PERIOD_DAYS } from "@/lib/plans"
+import type { PricingSnapshot } from "@/lib/pricing"
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0]
+
+/** Lignes du reçu d'une demande : honoraires de la formule, options, frais légaux (lot D). */
+export function requestInvoiceLines(documentName: string, reference: string, pricing: PricingSnapshot): InvoiceLine[] {
+  const line = (kind: InvoiceLine["kind"], label: string, amount: number): InvoiceLine => ({
+    kind,
+    label,
+    quantity: 1,
+    unitAmount: amount,
+    amount,
+  })
+  return [
+    line("service", `Honoraires – ${documentName}, formule ${pricing.offer.name} (demande ${reference})`, pricing.offer.price),
+    ...pricing.options.map((o) => line("option", `Option – ${o.name}`, o.price)),
+    ...pricing.fees.map((f) => line("legal_fee", `Frais légaux – ${f.label}${f.payee ? ` (${f.payee})` : ""}`, f.amount)),
+  ].filter((l) => l.kind === "service" || l.amount > 0)
+}
 type PaymentRow = typeof payment.$inferSelect
 
 /** Prochain numéro de l'année : la ligne du compteur reste verrouillée jusqu'au commit. */
@@ -45,25 +62,35 @@ export async function issueInvoiceForPayment(tx: Transaction, paid: PaymentRow, 
     .limit(1)
   if (!customer) throw new Error("Client du paiement introuvable")
 
-  const lines: InvoiceLine[] = []
+  let lines: InvoiceLine[] = []
   let companyId: number | null = null
+  // Frais légaux (débours reversés) : hors du champ de la TVA.
+  let nonTaxable = 0
 
   if (paid.requestId) {
     const [req] = await tx
-      .select({ reference: request.reference, companyId: request.companyId, name: documentType.name })
+      .select({ reference: request.reference, companyId: request.companyId, pricing: request.pricing, name: documentType.name })
       .from(request)
       .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
       .where(eq(request.id, paid.requestId))
       .limit(1)
     if (req) {
       companyId = req.companyId
-      lines.push({
-        kind: "service",
-        label: `Honoraires – ${req.name} (demande ${req.reference})`,
-        quantity: 1,
-        unitAmount: paid.amount,
-        amount: paid.amount,
-      })
+      const detailed = req.pricing ? requestInvoiceLines(req.name, req.reference, req.pricing) : []
+      // Détail honoraires / options / frais légaux (lot D) s'il correspond au montant payé ;
+      // sinon (paiement antérieur aux formules) une seule ligne.
+      if (detailed.length > 0 && detailed.reduce((sum, l) => sum + l.amount, 0) === paid.amount) {
+        lines = detailed
+        nonTaxable = detailed.filter((l) => l.kind === "legal_fee").reduce((sum, l) => sum + l.amount, 0)
+      } else {
+        lines.push({
+          kind: "service",
+          label: `Honoraires – ${req.name} (demande ${req.reference})`,
+          quantity: 1,
+          unitAmount: paid.amount,
+          amount: paid.amount,
+        })
+      }
     }
   } else if (paid.subscriptionId) {
     const [sub] = await tx
@@ -95,7 +122,7 @@ export async function issueInvoiceForPayment(tx: Transaction, paid: PaymentRow, 
     : []
 
   const taxRate = getInvoiceTaxRate()
-  const { subtotal, taxAmount } = splitTax(paid.amount, taxRate)
+  const { subtotal, taxAmount } = splitTaxExcluding(paid.amount, nonTaxable, taxRate)
   const number = await nextInvoiceNumber(tx, invoiceYear(issuedAt))
 
   const [created] = await tx

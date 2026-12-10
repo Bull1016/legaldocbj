@@ -14,6 +14,7 @@ import { RequestAdminControls } from "@/components/request-admin-controls"
 import { RequestDeliverablesAdmin } from "@/components/request-deliverables-admin"
 import { RequestMessages } from "@/components/request-messages"
 import { canMessageOnStatus } from "@/lib/messages"
+import { PricingBreakdown } from "@/components/pricing-breakdown"
 
 export const dynamic = "force-dynamic"
 
@@ -56,7 +57,7 @@ export default async function AdminRequestDetailPage({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {(documentType?.price ?? 0) > 0 && (
+            {req.totalAmount > 0 && (
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                   req.paymentStatus === "paid" ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
@@ -88,6 +89,21 @@ export default async function AdminRequestDetailPage({
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Colonne de gauche : Informations soumises & Client */}
         <div className="lg:col-span-2 space-y-6">
+          {req.pricing && (
+            <Card className="p-6">
+              <h3 className="font-serif text-lg font-semibold flex items-center gap-2">
+                <Receipt className="h-5 w-5 text-primary" aria-hidden="true" /> Formule et montant
+              </h3>
+              <Separator className="my-4" />
+              <PricingBreakdown snapshot={req.pricing} total={req.totalAmount} />
+              {req.feesAmount > 0 && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Frais légaux encaissés pour le compte du client : {formatPrice(req.feesAmount)} à reverser.
+                </p>
+              )}
+            </Card>
+          )}
+
           {/* Fiche Client */}
           <Card className="p-6">
             <h3 className="font-serif text-lg font-semibold flex items-center gap-2">

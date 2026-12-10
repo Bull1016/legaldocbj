@@ -17,7 +17,7 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 
 ## Webhook FedaPay (fait foi)
 
-- Vérifie la signature, le **montant** et la **devise**, puis appelle `processPaymentSuccess` (idempotent) ou `markPaymentFailed`.
+- Vérifie la signature, le **montant** et la **devise**, puis appelle `processPaymentSuccess` (idempotent) ou `markPaymentFailed`. Un montant différent du total figé de la demande (`PaymentAmountMismatchError`, lot D) → 400 + alerte `fedapay-total-demande-incoherent`, rien n'est validé.
 - Type d'événement dans `name` ; ressource sous la clé `"v1/transaction"` → utiliser `extractFedaPayTransaction`.
 - Toute anomalie → `alertOps()` (`lib/alerts.ts`).
 

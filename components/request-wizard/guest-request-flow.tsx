@@ -13,6 +13,7 @@ import { authClient, authErrorMessage } from "@/lib/auth-client"
 import type { Answers, FormDefinition } from "@/lib/form-logic"
 import { answersToActionInput } from "@/lib/request-answers"
 import { formatPrice } from "@/lib/status"
+import type { PricingCatalog, PricingSelection } from "@/lib/pricing"
 import { useHydrated } from "@/lib/use-hydrated"
 import { RequestWizard, type WizardPosition } from "./request-wizard"
 
@@ -20,7 +21,20 @@ import { RequestWizard, type WizardPosition } from "./request-wizard"
 const STORAGE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const STORAGE_VERSION = 1
 
-type StoredState = { v: number; savedAt: number; answers: Answers; position: WizardPosition }
+type StoredState = {
+  v: number
+  savedAt: number
+  answers: Answers
+  position: WizardPosition
+  /** Formule et options choisies (lot D) ; absentes des états enregistrés avant. */
+  selection?: PricingSelection | null
+}
+
+function isSelection(value: unknown): value is PricingSelection {
+  if (typeof value !== "object" || value === null) return false
+  const v = value as Record<string, unknown>
+  return typeof v.offerKey === "string" && Array.isArray(v.optionKeys) && v.optionKeys.every((k) => typeof k === "string")
+}
 
 export function guestStorageKey(documentTypeId: string) {
   return `ldb:questionnaire:${documentTypeId}`
@@ -53,8 +67,10 @@ function readStoredState(key: string): StoredState | null {
       window.localStorage.removeItem(key)
       return null
     }
-    const position = parsed.position === "summary" || typeof parsed.position === "number" ? parsed.position : null
-    return { v: STORAGE_VERSION, savedAt: parsed.savedAt, answers, position }
+    const position =
+      parsed.position === "summary" || parsed.position === "offer" || typeof parsed.position === "number" ? parsed.position : null
+    const selection = isSelection(parsed.selection) ? parsed.selection : null
+    return { v: STORAGE_VERSION, savedAt: parsed.savedAt, answers, position, selection }
   } catch {
     return null
   }
@@ -64,7 +80,8 @@ export type GuestRequestFlowProps = {
   /** UUID public de la démarche. */
   documentTypeId: string
   slug: string
-  price: number
+  /** Formules et options de la démarche (lot D). */
+  pricing: PricingCatalog
   definition: FormDefinition
   /** Réponses suggérées (ex. forme juridique venant du quiz), prioritaires sur l'état enregistré. */
   prefill?: Record<string, string>
@@ -87,7 +104,7 @@ export function GuestRequestFlow(props: GuestRequestFlowProps) {
   return <GuestRequestFlowInner {...props} />
 }
 
-function GuestRequestFlowInner({ documentTypeId, slug, price, definition, prefill = {}, signedIn }: GuestRequestFlowProps) {
+function GuestRequestFlowInner({ documentTypeId, slug, pricing, definition, prefill = {}, signedIn }: GuestRequestFlowProps) {
   const router = useRouter()
   const storageKey = guestStorageKey(documentTypeId)
   const authRef = useRef<HTMLDivElement>(null)
@@ -100,9 +117,9 @@ function GuestRequestFlowInner({ documentTypeId, slug, price, definition, prefil
   }
 
   const persist = useCallback(
-    ({ answers, position }: { answers: Answers; position: WizardPosition }) => {
+    ({ answers, position, selection }: { answers: Answers; position: WizardPosition; selection: PricingSelection | null }) => {
       try {
-        const state: StoredState = { v: STORAGE_VERSION, savedAt: Date.now(), answers, position }
+        const state: StoredState = { v: STORAGE_VERSION, savedAt: Date.now(), answers, position, selection }
         window.localStorage.setItem(storageKey, JSON.stringify(state))
       } catch {
         // Stockage plein ou désactivé (navigation privée) : le parcours continue sans reprise.
@@ -111,11 +128,12 @@ function GuestRequestFlowInner({ documentTypeId, slug, price, definition, prefil
     [storageKey]
   )
 
-  async function createAndPay(answers: Answers, stepId: number | null) {
+  async function createAndPay(answers: Answers, stepId: number | null, selection: PricingSelection | null) {
     const result = await createRequest({
       documentTypeId,
       companyId: null,
       ...answersToActionInput(definition, answers),
+      ...(selection ? { offer: selection.offerKey, options: selection.optionKeys } : {}),
       stepId,
       submit: true,
     })
@@ -135,9 +153,9 @@ function GuestRequestFlowInner({ documentTypeId, slug, price, definition, prefil
     router.push(status === "awaiting_documents" ? `/dashboard/demandes/${id}/pieces` : `/dashboard/demandes/${id}`)
   }
 
-  async function onSummarySubmit(answers: Answers, stepId: number | null) {
+  async function onSummarySubmit(answers: Answers, stepId: number | null, selection: PricingSelection | null) {
     if (signedIn) {
-      await createAndPay(answers, stepId)
+      await createAndPay(answers, stepId, selection)
       return
     }
     setAuthOpen(true)
@@ -145,11 +163,8 @@ function GuestRequestFlowInner({ documentTypeId, slug, price, definition, prefil
     requestAnimationFrame(() => authRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }))
   }
 
-  const submitLabel = signedIn
-    ? price > 0
-      ? `Valider et payer ${formatPrice(price)}`
-      : "Valider ma demande"
-    : "Continuer : créer mon compte"
+  const submitLabel = (total: number) =>
+    signedIn ? (total > 0 ? `Valider et payer ${formatPrice(total)}` : "Valider ma demande") : "Continuer : créer mon compte"
 
   return (
     <div className="flex flex-col gap-8">
@@ -160,7 +175,8 @@ function GuestRequestFlowInner({ documentTypeId, slug, price, definition, prefil
         initialAnswers={initialAnswers}
         initialStepId={typeof initial?.position === "number" ? initial.position : null}
         startAtSummary={initial?.position === "summary"}
-        price={price}
+        pricing={pricing}
+        initialSelection={initial?.selection}
         phase="questionnaire"
         autosave={false}
         onStateChange={persist}

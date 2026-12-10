@@ -21,6 +21,8 @@ import { answersFromStoredValues, answersToActionInput } from "@/lib/request-ans
 import { statusAfterQuestionnaire } from "@/lib/request-documents"
 import { createAuditLog } from "@/lib/audit"
 import type { FieldPhase } from "@/lib/status"
+import { applyRequestPricing } from "@/lib/offers"
+import { MAX_OPTIONS, type PricingSelection } from "@/lib/pricing"
 
 function generateReference() {
   const y = new Date().getFullYear()
@@ -52,16 +54,27 @@ const answersInputSchema = {
   stepId: z.number().int().positive().nullish(),
 }
 
+/**
+ * Formule et options choisies (lot D) : des clés seulement, jamais de montant. Absentes :
+ * la sélection déjà enregistrée (ou la formule par défaut) est conservée.
+ */
+const pricingInputSchema = {
+  offer: z.string().trim().min(1).max(60).nullish(),
+  options: z.array(z.string().trim().min(1).max(60)).max(MAX_OPTIONS).nullish(),
+}
+
 const createRequestSchema = z.object({
   documentTypeId: publicIdSchema,
   companyId: publicIdSchema.nullish(),
   ...answersInputSchema,
+  ...pricingInputSchema,
   submit: z.boolean(),
 })
 
 const updateRequestSchema = z.object({
   id: publicIdSchema,
   ...answersInputSchema,
+  ...pricingInputSchema,
   submit: z.boolean(),
 })
 
@@ -78,6 +91,7 @@ const saveDraftStepSchema = z.object({
   documentTypeId: publicIdSchema,
   companyId: publicIdSchema.nullish(),
   ...answersInputSchema,
+  ...pricingInputSchema,
 })
 
 type AnswersInput = {
@@ -211,6 +225,15 @@ function storedAnswersInput(rows: { fieldId: number; itemIndex: number | null; v
 }
 
 type SubmitOutcome = { paymentUrl?: string; paymentError?: string }
+
+function selectionFromInput(input: { offer?: string | null; options?: string[] | null }): PricingSelection | null {
+  return input.offer ? { offerKey: input.offer, optionKeys: input.options ?? [] } : null
+}
+
+/** Le montant ne se recalcule que sur un brouillon jamais payé ; ensuite il reste figé. */
+function pricingEditable(req: Pick<typeof request.$inferSelect, "status" | "paymentStatus">) {
+  return req.status === "draft" && req.paymentStatus !== "paid"
+}
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
 /** Phase du questionnaire modifiable selon le statut : le questionnaire seul pour un brouillon, tout en « Infos requises ». */
@@ -224,17 +247,18 @@ function documentFieldIds(def: FormDefinition): number[] {
 }
 
 /**
- * Soumission d'une demande (dans une transaction ouverte, réponses déjà écrites). Une
- * démarche payante jamais payée reste en brouillon : elle sera soumise au paiement. Un
- * brouillon dont des pièces obligatoires manquent passe en « Pièces attendues » (D1).
+ * Soumission d'une demande (dans une transaction ouverte, réponses et montant déjà écrits).
+ * Une demande dont le total figé est payant et jamais payée reste en brouillon : elle sera
+ * soumise au paiement. Un brouillon dont des pièces obligatoires manquent passe en
+ * « Pièces attendues » (D1).
  */
 async function submitInTx(
   tx: Tx,
   req: typeof request.$inferSelect,
-  price: number,
+  total: number,
   actor: { id: string; name: string }
 ): Promise<{ needsPayment: boolean; status?: string }> {
-  if (req.status === "draft" && price > 0 && req.paymentStatus !== "paid") {
+  if (req.status === "draft" && total > 0 && req.paymentStatus !== "paid") {
     return { needsPayment: true }
   }
   const nextStatus = req.status === "draft" ? await statusAfterQuestionnaire(tx, req.id, req.documentTypeId) : "submitted"
@@ -303,7 +327,6 @@ async function createRequestCore(
   const def = await loadFormDefinition(docType.id)
   // Création : le questionnaire seul ; les pièces sont demandées après le paiement (D1).
   const rows = await buildValueRows(user.id, def, input, input.submit, new Map(), "questionnaire")
-  const paid = input.submit && docType.price > 0
 
   const reference = generateReference()
   const created = await db.transaction(async (tx) => {
@@ -324,6 +347,14 @@ async function createRequestCore(
       await tx.insert(requestValue).values(rows.map((r) => ({ ...r, requestId: created.id })))
     }
 
+    // Montant figé d'après la formule et les options choisies (recalculé côté serveur).
+    const pricing = await applyRequestPricing(
+      tx,
+      { id: created.id, documentTypeId: docType.id, pricing: null },
+      selectionFromInput(input)
+    )
+    const paid = input.submit && pricing.totalAmount > 0
+
     // Démarche gratuite soumise : en attente des pièces s'il en manque, sinon soumise.
     const status = input.submit && !paid ? await statusAfterQuestionnaire(tx, created.id, docType.id) : "draft"
     if (status !== "draft") {
@@ -343,10 +374,10 @@ async function createRequestCore(
             ? "Questionnaire validé, pièces justificatives attendues"
             : "Demande soumise",
     })
-    return { ...created, status }
+    return { ...created, status, paid }
   })
 
-  const outcome = paid ? await startPaymentOutcome(created.id, user) : {}
+  const outcome = created.paid ? await startPaymentOutcome(created.id, user) : {}
   revalidatePath("/dashboard")
   return { id: created.publicId, reference, status: created.status, ...outcome }
 }
@@ -362,18 +393,17 @@ async function updateRequestCore(
   { autosave = false }: { autosave?: boolean } = {}
 ) {
   const editable = autosave ? ["draft"] : ["draft", "need_info"]
-  const [row] = await db
-    .select({ req: request, price: documentType.price })
+  const [req] = await db
+    .select()
     .from(request)
-    .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
     .where(and(eq(request.publicId, input.id), eq(request.userId, user.id)))
     .limit(1)
-  if (!row) throw new ActionError("Demande introuvable")
-  if (!editable.includes(row.req.status)) throw new ActionError("Cette demande ne peut plus être modifiée")
-  const requestId = row.req.id
+  if (!req) throw new ActionError("Demande introuvable")
+  if (!editable.includes(req.status)) throw new ActionError("Cette demande ne peut plus être modifiée")
+  const requestId = req.id
 
-  const def = await loadFormDefinition(row.req.documentTypeId)
-  const phase = editablePhase(row.req.status)
+  const def = await loadFormDefinition(req.documentTypeId)
+  const phase = editablePhase(req.status)
   // Brouillon : seules les réponses du questionnaire sont remplacées (pièces conservées).
   const docIds = phase === "questionnaire" ? documentFieldIds(def) : []
   const existing = await db.select().from(requestValue).where(eq(requestValue.requestId, requestId))
@@ -401,7 +431,12 @@ async function updateRequestCore(
         message: "Informations de la demande modifiées",
       })
     }
-    return input.submit ? submitInTx(tx, current, row.price, user) : { needsPayment: false, status: current.status }
+    // Brouillon non payé : montant recalculé (nouvelle sélection, ou prix du catalogue mis à
+    // jour) ; ensuite il reste celui payé.
+    const total = pricingEditable(current)
+      ? (await applyRequestPricing(tx, current, selectionFromInput(input))).totalAmount
+      : current.totalAmount
+    return input.submit ? submitInTx(tx, current, total, user) : { needsPayment: false, status: current.status }
   })
 
   await deleteReplacedFiles(requestId, replaceable, rows)
@@ -470,20 +505,19 @@ export async function submitRequest(id: string): Promise<ActionResult<SubmitOutc
     const publicId = publicIdSchema.parse(id)
 
     const { needsPayment, requestId } = await db.transaction(async (tx) => {
-      const [row] = await tx
-        .select({ req: request, price: documentType.price })
+      const [req] = await tx
+        .select()
         .from(request)
-        .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
         .where(and(eq(request.publicId, publicId), eq(request.userId, user.id)))
-        .limit(1)
-      if (!row) throw new ActionError("Demande introuvable")
-      const requestId = row.req.id
-      if (row.req.status !== "draft" && row.req.status !== "need_info") {
+        .for("update")
+      if (!req) throw new ActionError("Demande introuvable")
+      const requestId = req.id
+      if (req.status !== "draft" && req.status !== "need_info") {
         throw new ActionError("Cette demande ne peut plus être soumise")
       }
 
       // Revalider tout le questionnaire (conditions, blocs, obligatoires) au moment de la soumission.
-      const def = await loadFormDefinition(row.req.documentTypeId, { executor: tx })
+      const def = await loadFormDefinition(req.documentTypeId, { executor: tx })
       const values = await tx
         .select({ fieldId: requestValue.fieldId, itemIndex: requestValue.itemIndex, value: requestValue.value, fileUrl: requestValue.fileUrl })
         .from(requestValue)
@@ -494,11 +528,13 @@ export async function submitRequest(id: string): Promise<ActionResult<SubmitOutc
       const inGroup = new Map(def.fields.map((f) => [f.id, f.groupId !== null && groupIds.has(f.groupId)]))
       const usable = values.filter((v) => inGroup.has(v.fieldId) && inGroup.get(v.fieldId) === (v.itemIndex !== null))
       const { answers } = toAnswers(def, storedAnswersInput(usable))
-      const phase = editablePhase(row.req.status)
+      const phase = editablePhase(req.status)
       const firstError = Object.values(validateAnswers(def, answers, { mode: "submit", phase }).errors)[0]
       if (firstError) throw new ActionError(firstError)
 
-      return { ...(await submitInTx(tx, row.req, row.price, user)), requestId }
+      // Total recalculé sur la sélection enregistrée (le catalogue a pu changer depuis).
+      const total = pricingEditable(req) ? (await applyRequestPricing(tx, req, null)).totalAmount : req.totalAmount
+      return { ...(await submitInTx(tx, req, total, user)), requestId }
     })
 
     const outcome = needsPayment ? await startPaymentOutcome(requestId, user) : {}

@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, FileText, CheckCircle2 } from "lucide-react"
+import { ArrowLeft, FileText, CheckCircle2, Check, Clock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { SiteHeader } from "@/components/site-header"
@@ -10,6 +10,8 @@ import { loadFormDefinition } from "@/lib/questionnaire"
 import { buildLayout, type FormFieldDef } from "@/lib/form-logic"
 import { getSessionUser } from "@/lib/session"
 import { formatPrice, FIELD_TYPES } from "@/lib/status"
+import { getPricingCatalog } from "@/lib/offers"
+import { isOptionAvailable, offerTotal, startingPrice } from "@/lib/pricing"
 
 export const dynamic = "force-dynamic"
 
@@ -22,8 +24,13 @@ export default async function ServiceDetailPage({
   const service = await getDocumentTypeBySlug(slug)
   if (!service) notFound()
 
-  const layout = buildLayout(await loadFormDefinition(service.id))
-  const user = await getSessionUser()
+  const [definition, pricing, user] = await Promise.all([
+    loadFormDefinition(service.id),
+    getPricingCatalog(service.id),
+    getSessionUser(),
+  ])
+  const layout = buildLayout(definition)
+  const fromPrice = startingPrice(pricing) ?? service.price
   // Visiteur : questionnaire sans compte (compte et paiement à la fin). Client connecté :
   // assistant de l'espace client, avec sauvegarde automatique du brouillon.
   const cta = user ? `/dashboard/nouvelle-demande?service=${service.slug}` : `/services/${service.slug}/commencer`
@@ -56,12 +63,67 @@ export default async function ServiceDetailPage({
             </div>
           </div>
           <div className="text-right">
-            <div className="text-2xl font-semibold">{formatPrice(service.price)}</div>
+            {pricing.offers.length > 1 && <div className="text-xs text-muted-foreground">À partir de</div>}
+            <div className="text-2xl font-semibold">{formatPrice(fromPrice)}</div>
+            <div className="text-xs text-muted-foreground">frais légaux compris</div>
           </div>
         </div>
 
         {service.description && (
           <p className="mt-5 max-w-2xl leading-relaxed text-muted-foreground">{service.description}</p>
+        )}
+
+        {pricing.offers.length > 0 && (
+          <section className="mt-8" aria-labelledby="formules">
+            <h2 id="formules" className="font-serif text-lg font-semibold">
+              {pricing.offers.length > 1 ? "Nos formules" : "Tarif"}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Prix tout compris : nos honoraires et les frais légaux, que nous reversons pour vous à l&apos;administration.
+            </p>
+            <div className={`mt-4 grid gap-4 ${pricing.offers.length > 1 ? "md:grid-cols-3" : ""}`}>
+              {pricing.offers.map((offer) => {
+                const fees = offerTotal(offer) - offer.price
+                const options = pricing.options.filter((o) => isOptionAvailable(o, offer.key))
+                return (
+                  <Card key={offer.key} className={`relative flex flex-col gap-3 p-5 ${offer.highlight ? "border-primary ring-1 ring-primary" : ""}`}>
+                    {offer.highlight && pricing.offers.length > 1 && (
+                      <span className="absolute -top-2.5 right-4 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                        Recommandée
+                      </span>
+                    )}
+                    <div>
+                      <h3 className="font-semibold">{offer.name}</h3>
+                      <p className="text-2xl font-semibold">{formatPrice(offerTotal(offer))}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatPrice(offer.price)} d&apos;honoraires{fees > 0 ? ` + ${formatPrice(fees)} de frais légaux` : ""}
+                      </p>
+                    </div>
+                    {offer.description && <p className="text-sm text-muted-foreground">{offer.description}</p>}
+                    {offer.features.length > 0 && (
+                      <ul className="flex flex-col gap-1.5 text-sm">
+                        {offer.features.map((f) => (
+                          <li key={f} className="flex items-start gap-2">
+                            <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" /> {f}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {offer.delayLabel && (
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {offer.delayLabel}
+                      </p>
+                    )}
+                    {options.length > 0 && (
+                      <p className="mt-auto text-xs text-muted-foreground">
+                        En option : {options.map((o) => `${o.name} (+ ${formatPrice(o.price)})`).join(", ")}
+                      </p>
+                    )}
+                  </Card>
+                )
+              })}
+            </div>
+          </section>
         )}
 
         <Card className="mt-8 p-6">

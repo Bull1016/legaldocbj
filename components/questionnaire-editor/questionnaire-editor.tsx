@@ -30,6 +30,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { HelpTooltip } from "@/components/help-tooltip"
 import { adminSaveQuestionnaire } from "@/app/actions/questionnaire"
 import { RequestWizard } from "@/components/request-wizard/request-wizard"
+import type { PricingCatalog } from "@/lib/pricing"
 import { ConditionEditor, type ConditionSource } from "./condition-editor"
 import type { FormDefinition, VisibleIf } from "@/lib/form-logic"
 import { questionnaireSchema, toDraftDefinition, type QuestionnaireInput } from "@/lib/questionnaire-rules"
@@ -244,12 +245,13 @@ export function QuestionnaireEditor({
   documentTypeId,
   documentTypeName,
   definition,
-  price,
+  pricing,
 }: {
   documentTypeId: string
   documentTypeName: string
   definition: FormDefinition
-  price: number
+  /** Formules de la démarche : l'aperçu montre aussi l'écran « Formule ». */
+  pricing: PricingCatalog
 }) {
   const router = useRouter()
   const hydrated = useHydrated()
@@ -957,7 +959,7 @@ export function QuestionnaireEditor({
                 userId="apercu"
                 documentTypeId={documentTypeId}
                 definition={preview}
-                price={price}
+                pricing={pricing}
                 autosave={false}
               />
             ) : (

@@ -10,6 +10,7 @@ import { RequestWizard } from "@/components/request-wizard/request-wizard"
 import { getSessionUser } from "@/lib/session"
 import { getActiveDocumentTypes, getDocumentTypeBySlug, getMyCompanies } from "@/lib/queries"
 import { loadFormDefinition } from "@/lib/questionnaire"
+import { getPricingCatalog } from "@/lib/offers"
 import { formatPrice } from "@/lib/status"
 
 
@@ -53,7 +54,10 @@ export default async function NewRequestPage({
               )}
               <h2 className="font-serif text-2xl font-semibold text-balance">{selected.name}</h2>
             </div>
-            <span className="text-lg font-semibold">{formatPrice(selected.price)}</span>
+            <span className="text-lg font-semibold">
+              <span className="text-sm font-normal text-muted-foreground">À partir de </span>
+              {formatPrice(selected.price)}
+            </span>
           </div>
           {selected.description && (
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
@@ -64,7 +68,8 @@ export default async function NewRequestPage({
               userId={user.id}
               documentTypeId={selected.id}
               documentTypePublicId={selected.publicId}
-              price={selected.price} legalForm={forme} />
+              legalForm={forme}
+            />
           </Card>
         </>
       )}
@@ -94,16 +99,18 @@ async function FormLoader({
   userId,
   documentTypeId,
   documentTypePublicId,
-  price,
   legalForm,
 }: {
   userId: string
   documentTypeId: number
   documentTypePublicId: string
-  price: number
   legalForm?: string
 }) {
-  const [definition, { companies }] = await Promise.all([loadFormDefinition(documentTypeId), getMyCompanies()])
+  const [definition, pricing, { companies }] = await Promise.all([
+    loadFormDefinition(documentTypeId),
+    getPricingCatalog(documentTypeId),
+    getMyCompanies(),
+  ])
   // Forme juridique suggérée par le quiz : préremplie si la démarche la propose.
   const legalFormField = definition.fields.find((f) => f.key === "legal_form" && f.groupId === null)
   const prefill: Record<string, string> = legalForm && legalFormField?.options?.includes(legalForm) ? { legal_form: legalForm } : {}
@@ -111,7 +118,7 @@ async function FormLoader({
     <RequestWizard
       userId={userId}
       documentTypeId={documentTypePublicId}
-      price={price}
+      pricing={pricing}
       companies={companies.map((c) => ({ id: c.publicId, name: c.name }))}
       definition={definition}
       initialAnswers={{ values: prefill, groups: {} }}

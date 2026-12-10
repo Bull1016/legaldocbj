@@ -10,6 +10,8 @@ import { getMyRequestDetail } from "@/lib/queries"
 import { getSessionUser } from "@/lib/session"
 import { loadFormDefinition } from "@/lib/questionnaire"
 import { answersFromStoredValues } from "@/lib/request-answers"
+import { getPricingCatalog } from "@/lib/offers"
+import { selectionFromSnapshot } from "@/lib/pricing"
 
 export default async function EditRequestPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser()
@@ -23,9 +25,13 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
   if (req.status === "awaiting_documents") redirect(`/dashboard/demandes/${req.publicId}/pieces`)
   if (req.status !== "draft" && req.status !== "need_info") redirect(`/dashboard/demandes/${req.publicId}`)
 
-  const definition = await loadFormDefinition(req.documentTypeId)
+  // Formule modifiable tant que la demande est un brouillon non payé ; ensuite le montant est figé.
+  const pricingEditable = req.status === "draft" && req.paymentStatus !== "paid"
+  const [definition, pricing] = await Promise.all([
+    loadFormDefinition(req.documentTypeId),
+    pricingEditable ? getPricingCatalog(req.documentTypeId) : undefined,
+  ])
   const { answers, fileNames } = answersFromStoredValues(definition, values)
-  const price = documentType?.price ?? 0
 
   return (
     <DashboardShell user={user} nav={clientNav} title="Modifier la demande">
@@ -49,8 +55,10 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
           // « Infos requises » : le client relit tout et corrige l'étape concernée.
           startAtSummary={req.status === "need_info"}
           autosave={req.status === "draft"}
-          price={price}
-          needsPayment={req.status === "draft" && req.paymentStatus !== "paid"}
+          price={req.totalAmount}
+          pricing={pricing}
+          initialSelection={selectionFromSnapshot(req.pricing)}
+          needsPayment={pricingEditable}
           // Brouillon : le questionnaire seul (pièces après paiement) ; « Infos requises » : tout.
           phase={req.status === "draft" ? "questionnaire" : undefined}
         />
