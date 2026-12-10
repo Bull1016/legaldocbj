@@ -20,6 +20,7 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
   const detail = await getMyRequestDetail(publicId)
   if (!detail) notFound()
   const { request: req, documentType, values } = detail
+  if (req.status === "awaiting_documents") redirect(`/dashboard/demandes/${req.publicId}/pieces`)
   if (req.status !== "draft" && req.status !== "need_info") redirect(`/dashboard/demandes/${req.publicId}`)
 
   const definition = await loadFormDefinition(req.documentTypeId)
@@ -50,6 +51,8 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
           autosave={req.status === "draft"}
           price={price}
           needsPayment={req.status === "draft" && req.paymentStatus !== "paid"}
+          // Brouillon : le questionnaire seul (pièces après paiement) ; « Infos requises » : tout.
+          phase={req.status === "draft" ? "questionnaire" : undefined}
         />
       </Card>
     </DashboardShell>

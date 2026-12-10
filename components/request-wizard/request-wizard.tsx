@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, ArrowRight, Check, CloudCheck, Loader2, Pencil, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
@@ -8,12 +8,14 @@ import { upload } from "@vercel/blob/client"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { createRequest, saveDraftStepAction, updateRequest } from "@/app/actions/requests"
+import { createRequest, saveDraftStepAction, saveRequestDocuments, updateRequest } from "@/app/actions/requests"
 import {
   buildLayout,
   canAddItem,
   canRemoveItem,
+  effectivePhase,
   resolveForm,
+  restrictToPhase,
   visibleSteps,
   type Answers,
   type FormDefinition,
@@ -21,7 +23,7 @@ import {
 } from "@/lib/form-logic"
 import { answersToActionInput, withInitialGroupItems } from "@/lib/request-answers"
 import { displayFieldValue, groupErrorKey, hasErrors, slotKey, validateAnswers } from "@/lib/request-schema"
-import { formatPrice } from "@/lib/status"
+import { formatPrice, type FieldPhase } from "@/lib/status"
 import { useHydrated } from "@/lib/use-hydrated"
 import { ACCEPTED_UPLOAD_TYPES, FieldInput } from "./field-input"
 
@@ -29,6 +31,9 @@ const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 const NO_COMPANY = "__none__"
 /** Position de l'écran de récapitulatif (après la dernière étape). */
 const SUMMARY = "__summary__"
+
+/** Position enregistrable de l'assistant : étape (id, null pour « Informations ») ou récapitulatif. */
+export type WizardPosition = number | null | "summary"
 
 export type RequestWizardProps = {
   userId: string
@@ -53,6 +58,23 @@ export type RequestWizardProps = {
   companies?: { id: string; name: string }[]
   /** Aperçu du back-office : navigation et contrôles seulement, rien n'est enregistré. */
   preview?: boolean
+  /**
+   * Phase présentée (décision D1) : `questionnaire` avant paiement, `documents` pour les
+   * pièces ; absente, tout le questionnaire (« Infos requises »).
+   */
+  phase?: FieldPhase
+  /**
+   * `documents` : dépôt des pièces après paiement (`saveRequestDocuments`), blocs figés
+   * (le nombre d'éléments vient du questionnaire), sans sauvegarde automatique.
+   */
+  mode?: "request" | "documents"
+  /** Appelé à chaque changement de réponses ou d'étape (conservation dans le navigateur). */
+  onStateChange?: (state: { answers: Answers; position: WizardPosition }) => void
+  /**
+   * Remplace l'enregistrement au récapitulatif (parcours sans compte) : appelé avec des
+   * réponses valides ; sans bouton « brouillon » ni sauvegarde automatique.
+   */
+  submitOverride?: { label: string; onSubmit: (answers: Answers, stepId: number | null) => Promise<void> | void }
 }
 
 export function RequestWizard({
@@ -69,8 +91,13 @@ export function RequestWizard({
   autosave: autosaveProp = true,
   companies = [],
   preview = false,
+  phase,
+  mode = "request",
+  onStateChange,
+  submitOverride,
 }: RequestWizardProps) {
-  const autosave = autosaveProp && !preview
+  const documentsMode = mode === "documents"
+  const autosave = autosaveProp && !preview && !documentsMode && !submitOverride
   const router = useRouter()
   const hydrated = useHydrated()
   const topRef = useRef<HTMLDivElement>(null)
@@ -85,12 +112,15 @@ export function RequestWizard({
   const [busy, setBusy] = useState<false | "step" | "submit" | "draft">(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
 
-  const resolved = useMemo(() => resolveForm(definition, answers, layout), [definition, answers, layout])
+  const resolved = useMemo(
+    () => restrictToPhase(resolveForm(definition, answers, layout), phase),
+    [definition, answers, layout, phase]
+  )
   const steps = visibleSteps(resolved)
 
   const [position, setPosition] = useState<string>(() => {
     if (startAtSummary) return SUMMARY
-    const first = visibleSteps(resolveForm(definition, withInitialGroupItems(definition, initialAnswers), layout))
+    const first = visibleSteps(restrictToPhase(resolveForm(definition, withInitialGroupItems(definition, initialAnswers), layout), phase))
     if (first.length === 0) return SUMMARY
     const resume = initialStepId !== null ? first.find((s) => s.step.id === initialStepId) : undefined
     return (resume ?? first[0]).key
@@ -102,6 +132,14 @@ export function RequestWizard({
   const currentIndex = onSummary ? steps.length : Math.max(0, found)
   const current: ResolvedStep | undefined = onSummary ? undefined : steps[currentIndex]
   const isEditing = Boolean(requestId)
+
+  useEffect(() => {
+    if (!onStateChange) return
+    const where: WizardPosition = position === SUMMARY ? "summary" : (steps.find((s) => s.key === position)?.step.id ?? null)
+    onStateChange({ answers, position: where })
+    // `steps` dérive de `answers` : inutile dans les dépendances.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answers, position, onStateChange])
 
   // -------------------------------------------------------------------------
   // Saisie
@@ -185,7 +223,7 @@ export function RequestWizard({
   }
 
   function stepErrors(stepKey: string, mode: "draft" | "submit") {
-    return validateAnswers(definition, answers, { mode, stepKey, layout }).errors
+    return validateAnswers(definition, answers, { mode, stepKey, layout, phase }).errors
   }
 
   function stepIdOf(key: string): number | null {
@@ -263,7 +301,7 @@ export function RequestWizard({
       return
     }
     const mode = submit ? "submit" : "draft"
-    const full = validateAnswers(definition, answers, { mode, layout })
+    const full = validateAnswers(definition, answers, { mode, layout, phase })
     if (hasErrors(full)) {
       setErrors(full.errors)
       // Aller à la première étape qui pose problème.
@@ -276,6 +314,37 @@ export function RequestWizard({
 
     if (preview) {
       toast.success(submit ? "Aperçu : réponses valides, la demande serait soumise" : "Aperçu : rien n'est enregistré")
+      return
+    }
+
+    if (submitOverride) {
+      setBusy("submit")
+      try {
+        await submitOverride.onSubmit(answers, current ? current.step.id : (steps[steps.length - 1]?.step.id ?? null))
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    if (documentsMode) {
+      if (!requestId) return
+      setBusy(submit ? "submit" : "draft")
+      const documentFieldIds = new Set(definition.fields.filter((f) => effectivePhase(f) === "documents").map((f) => f.id))
+      const { values } = answersToActionInput(definition, answers, fileNames)
+      const result = await saveRequestDocuments({
+        id: requestId,
+        values: values.filter((v) => documentFieldIds.has(v.fieldId)),
+        submit,
+      })
+      if (!result.ok) {
+        toast.error(result.error)
+        setBusy(false)
+        return
+      }
+      toast.success(submit ? "Pièces transmises : votre demande est entre les mains de nos juristes" : "Pièces enregistrées")
+      router.push(`/dashboard/demandes/${requestId}`)
+      router.refresh()
       return
     }
 
@@ -304,7 +373,21 @@ export function RequestWizard({
       if (paymentError) {
         toast.error(`Demande enregistrée, mais le paiement n'a pas pu démarrer : ${paymentError}`)
       } else {
-        toast.success(submit ? "Demande soumise" : isEditing ? "Modifications enregistrées" : "Brouillon enregistré")
+        const awaiting = "status" in result.data && result.data.status === "awaiting_documents"
+        toast.success(
+          awaiting
+            ? "Questionnaire validé : déposez maintenant vos pièces"
+            : submit
+              ? "Demande soumise"
+              : isEditing
+                ? "Modifications enregistrées"
+                : "Brouillon enregistré"
+        )
+        if (awaiting) {
+          router.push(`/dashboard/demandes/${id}/pieces`)
+          router.refresh()
+          return
+        }
       }
       router.push(`/dashboard/demandes/${id}`)
       router.refresh()
@@ -320,8 +403,18 @@ export function RequestWizard({
 
   const disabled = !hydrated || busy !== false
   const totalScreens = steps.length + 1
-  const submitLabel = needsPayment && price > 0 ? `Soumettre et payer ${formatPrice(price)}` : "Soumettre ma demande"
-  const draftLabel = isEditing && !autosave ? "Enregistrer les modifications" : "Enregistrer le brouillon"
+  const submitLabel = submitOverride
+    ? submitOverride.label
+    : documentsMode
+      ? "Transmettre mes pièces"
+      : needsPayment && price > 0
+        ? `Soumettre et payer ${formatPrice(price)}`
+        : "Soumettre ma demande"
+  const draftLabel = documentsMode
+    ? "Enregistrer sans transmettre"
+    : isEditing && !autosave
+      ? "Enregistrer les modifications"
+      : "Enregistrer le brouillon"
 
   return (
     <div ref={topRef} className="flex scroll-mt-24 flex-col gap-6">
@@ -414,7 +507,7 @@ export function RequestWizard({
                       <span className="text-sm font-semibold">
                         {group.itemLabel} {itemIndex + 1}
                       </span>
-                      {canRemoveItem(group, items.length) && (
+                      {!documentsMode && canRemoveItem(group, items.length) && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -458,7 +551,7 @@ export function RequestWizard({
                     {groupError}
                   </p>
                 )}
-                {canAddItem(group, items.length) && (
+                {!documentsMode && canAddItem(group, items.length) && (
                   <Button type="button" variant="outline" className="w-fit gap-1.5" onClick={() => addItem(group.key)} disabled={disabled}>
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     Ajouter : {group.itemLabel} {items.length + 1}
@@ -476,6 +569,7 @@ export function RequestWizard({
           errors={errors}
           onEdit={goToStep}
           disabled={disabled}
+          documentsMode={documentsMode}
           companySelect={
             !isEditing && companies.length > 0 && steps.length === 0 ? (
               <CompanySelect companies={companies} value={companyId} onChange={setCompanyId} />
@@ -500,9 +594,11 @@ export function RequestWizard({
             Suivant <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Button>
         )}
-        <Button type="button" variant="outline" onClick={() => handleSubmit(false)} disabled={disabled}>
-          {busy === "draft" ? "Enregistrement…" : draftLabel}
-        </Button>
+        {!submitOverride && (
+          <Button type="button" variant="outline" onClick={() => handleSubmit(false)} disabled={disabled}>
+            {busy === "draft" ? "Enregistrement…" : draftLabel}
+          </Button>
+        )}
       </div>
     </div>
   )
@@ -549,6 +645,7 @@ function Summary({
   onEdit,
   disabled,
   companySelect,
+  documentsMode,
 }: {
   steps: ResolvedStep[]
   answers: Answers
@@ -557,6 +654,7 @@ function Summary({
   onEdit: (key: string) => void
   disabled: boolean
   companySelect: React.ReactNode
+  documentsMode: boolean
 }) {
   const show = (type: string, value: string | undefined) =>
     value ? (type === "file" ? (fileNames[value] ?? "Fichier joint") : displayFieldValue({ type: type as never }, value)) : "—"
@@ -568,9 +666,11 @@ function Summary({
           Récapitulatif
         </h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          {steps.length === 0
-            ? "Aucun champ à remplir pour cette démarche. Vous pouvez soumettre directement."
-            : "Vérifiez vos réponses avant de soumettre. Vous pouvez encore modifier chaque étape."}
+          {documentsMode
+            ? "Vérifiez vos pièces avant de les transmettre à nos juristes."
+            : steps.length === 0
+              ? "Aucun champ à remplir pour cette démarche. Vous pouvez soumettre directement."
+              : "Vérifiez vos réponses avant de soumettre. Vous pouvez encore modifier chaque étape."}
         </p>
       </div>
       {companySelect}

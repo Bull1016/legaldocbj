@@ -157,7 +157,7 @@ export default function SimulateurPage() {
             <div className="p-6 bg-muted/40 border-t rounded-b-xl">
               <Button
                 render={
-                  <Link href="/dashboard/nouvelle-demande">
+                  <Link href={`/services/creation-entreprise/commencer?forme=${encodeURIComponent(legalForm)}`}>
                     Créer mon entreprise <ArrowRight className="w-4 h-4" />
                   </Link>
                 }

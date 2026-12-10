@@ -2,6 +2,7 @@ import { and, eq, gt, isNotNull, isNull, lte } from "drizzle-orm"
 import { NextResponse } from "next/server"
 import { alertOps } from "@/lib/alerts"
 import { issueMissingInvoices } from "@/lib/invoices"
+import { sendDraftReminders } from "@/lib/draft-reminders"
 import { logger } from "@/lib/logger"
 import { createAuditLog } from "@/lib/audit"
 import { db } from "@/lib/db"
@@ -12,7 +13,7 @@ import { SUBSCRIPTION_REMINDER_DAYS, addDays, planName } from "@/lib/plans"
 const OBLIGATION_REMINDER_DAYS = 7
 const BATCH_SIZE = 200
 
-// Tâche quotidienne (vercel.json) : échéance des abonnements, rappels et reçus manquants.
+// Tâche quotidienne (vercel.json) : échéance des abonnements, rappels, reçus manquants et relance des brouillons.
 async function run(incomingRequest: Request) {
   const cronSecret = process.env.CRON_SECRET
   if (!cronSecret) {
@@ -113,12 +114,16 @@ async function run(incomingRequest: Request) {
   // 4. Reçus manquants des paiements approuvés (antérieurs aux reçus, ou filet de sécurité).
   const invoicesIssued = await issueMissingInvoices(BATCH_SIZE)
 
+  // 5. Relance des brouillons non payés (J+1 puis J+3, une fois chacune).
+  const draftReminders = await sendDraftReminders(now, BATCH_SIZE)
+
   const summary = {
     subscriptionsExpired: expired.length,
     subscriptionsCanceled: expiredCanceled.length,
     subscriptionReminders: expiring.length,
     obligationReminders: dueSoon.length,
     invoicesIssued,
+    draftReminders,
   }
 
   await createAuditLog({

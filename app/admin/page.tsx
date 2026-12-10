@@ -44,8 +44,8 @@ export default async function AdminDashboardPage() {
         />
         <StatCard
           title="En attente d'infos"
-          value={stats.requests.needInfo}
-          description="Demandes nécessitant des précisions client"
+          value={stats.requests.needInfo + stats.requests.awaitingDocuments}
+          description={`Précisions demandées (${stats.requests.needInfo}) ou pièces attendues après paiement (${stats.requests.awaitingDocuments})`}
           icon={AlertTriangle}
           color="text-primary bg-primary/10"
         />

@@ -1,5 +1,6 @@
 export type RequestStatus =
   | "draft"
+  | "awaiting_documents"
   | "submitted"
   | "in_review"
   | "need_info"
@@ -8,6 +9,7 @@ export type RequestStatus =
 
 export const REQUEST_STATUSES: RequestStatus[] = [
   "draft",
+  "awaiting_documents",
   "submitted",
   "in_review",
   "need_info",
@@ -17,6 +19,7 @@ export const REQUEST_STATUSES: RequestStatus[] = [
 
 export const STATUS_LABELS: Record<RequestStatus, string> = {
   draft: "Brouillon",
+  awaiting_documents: "Pièces attendues",
   submitted: "Soumise",
   in_review: "En traitement",
   need_info: "Infos requises",
@@ -27,6 +30,7 @@ export const STATUS_LABELS: Record<RequestStatus, string> = {
 // Tailwind classes keyed by status for badges (semantic tokens only).
 export const STATUS_STYLES: Record<RequestStatus, string> = {
   draft: "bg-muted text-muted-foreground",
+  awaiting_documents: "bg-warning/15 text-warning",
   submitted: "bg-secondary text-secondary-foreground",
   in_review: "bg-accent text-accent-foreground",
   need_info: "bg-warning/15 text-warning",
@@ -36,11 +40,15 @@ export const STATUS_STYLES: Record<RequestStatus, string> = {
 
 /**
  * Transitions autorisées au personnel. Le client, lui, ne fait que
- * draft → submitted et need_info → submitted (voir submitRequest).
+ * draft → awaiting_documents | submitted (soumission ou paiement),
+ * awaiting_documents → submitted (pièces déposées) et need_info → submitted.
+ * Le personnel peut prendre en charge une demande dont les pièces sont arrivées
+ * autrement (in_review), réclamer un complément ou la rejeter.
  * completed et rejected sont des états finaux.
  */
 export const STAFF_STATUS_TRANSITIONS: Record<RequestStatus, RequestStatus[]> = {
   draft: [],
+  awaiting_documents: ["in_review", "need_info", "rejected"],
   submitted: ["in_review", "need_info", "rejected"],
   in_review: ["need_info", "completed", "rejected"],
   need_info: ["in_review", "rejected"],

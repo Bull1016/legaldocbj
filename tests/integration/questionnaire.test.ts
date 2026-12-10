@@ -184,22 +184,17 @@ describe("réponses d'un questionnaire à étapes", () => {
     })
     expect(!badPhone.ok && badPhone.error).toMatch(/^Téléphone : numéro béninois/)
 
-    const foreignFile = await createRequest({
-      documentTypeId: type.publicId,
-      values: sarlValues(fields, [{ fieldId: fields.piece.id, itemIndex: 1, fileUrl: blobUrl("quelqu-un-d-autre", "cni") }]),
-      submit: false,
-    })
-    expect(foreignFile).toEqual({ ok: false, error: "Pièce jointe non autorisée" })
-
+    // Pièce jointe envoyée avec le questionnaire : ignorée (déposée après le paiement, voir
+    // tests/integration/documents-flow.test.ts pour la propriété et le format des pièces).
     const ok = await createRequest({
       documentTypeId: type.publicId,
-      values: sarlValues(fields, [{ fieldId: fields.piece.id, itemIndex: 1, fileUrl: blobUrl(client.id, "cni") }]),
+      values: sarlValues(fields, [{ fieldId: fields.piece.id, itemIndex: 1, fileUrl: blobUrl("quelqu-un-d-autre", "cni") }]),
       groupCounts: [{ groupId: group.id, count: 2 }],
       submit: false,
     })
     expect(ok.ok).toBe(true)
-    const [file] = await db.select().from(requestValue).where(eq(requestValue.fieldKey, "piece"))
-    expect(file).toMatchObject({ itemIndex: 1, fileName: "document", value: null })
+    expect(await db.select().from(requestValue).where(eq(requestValue.fieldKey, "piece"))).toHaveLength(0)
+    expect(await db.select().from(requestValue).where(eq(requestValue.fieldKey, "nom"))).toHaveLength(2)
   })
 })
 

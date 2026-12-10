@@ -5,13 +5,14 @@ import { z } from "zod"
 import {
   buildLayout,
   conditionFieldKeys,
+  effectivePhase,
   isConditionRule,
   type FormDefinition,
   type FormFieldDef,
   type VisibleIf,
 } from "@/lib/form-logic"
 import { boundedVisibleIfSchema } from "@/lib/request-schema"
-import { FIELD_PHASE_VALUES, FIELD_TYPE_VALUES, fieldTypeHasOptions, type FieldType } from "@/lib/status"
+import { FIELD_PHASE_VALUES, FIELD_TYPE_VALUES, fieldTypeHasOptions, type FieldPhase, type FieldType } from "@/lib/status"
 
 const KEY_REGEX = /^[a-zA-Z0-9_-]{1,64}$/
 const refSchema = z.string().trim().min(1).max(64)
@@ -198,8 +199,18 @@ export function checkQuestionnaire(input: ParsedQuestionnaire): string | null {
     }
     if (f.options && new Set(f.options).size !== f.options.length) return `La liste « ${f.label} » contient une option en double`
   }
+  for (const f of input.fields) {
+    if (f.fieldType === "file" && f.phase !== "documents") {
+      return `La pièce jointe « ${f.label} » doit être demandée après le paiement (phase « Pièces »)`
+    }
+  }
   for (const g of input.groups) {
-    if (!input.fields.some((f) => f.groupRef === g.ref)) return `Le bloc « ${g.label} » ne contient aucun champ`
+    const fields = input.fields.filter((f) => f.groupRef === g.ref)
+    if (fields.length === 0) return `Le bloc « ${g.label} » ne contient aucun champ`
+    // Le nombre d'éléments se choisit avant le paiement : au moins un champ du questionnaire.
+    if (!fields.some((f) => f.phase === "questionnaire" && f.fieldType !== "file")) {
+      return `Le bloc « ${g.label} » doit contenir au moins un champ du questionnaire (avant paiement)`
+    }
   }
 
   // Conditions : ordre de présentation réel (étapes, puis champs et blocs, puis champs des blocs).
@@ -208,17 +219,17 @@ export function checkQuestionnaire(input: ParsedQuestionnaire): string | null {
   const position = new Map<string, number>()
   const fieldByKey = new Map(def.fields.map((f) => [f.key, f]))
   let index = 0
-  const nodes: { label: string; cond: VisibleIf | null; at: number; groupId: number | null }[] = []
+  const nodes: { label: string; cond: VisibleIf | null; at: number; groupId: number | null; phase: FieldPhase }[] = []
   for (const step of layout) {
     for (const item of step.items) {
       if (item.kind === "field") {
-        nodes.push({ label: item.field.label, cond: item.field.visibleIf, at: index, groupId: null })
+        nodes.push({ label: item.field.label, cond: item.field.visibleIf, at: index, groupId: null, phase: effectivePhase(item.field) })
         position.set(item.field.key, index++)
         continue
       }
-      nodes.push({ label: item.group.label, cond: item.group.visibleIf, at: index++, groupId: null })
+      nodes.push({ label: item.group.label, cond: item.group.visibleIf, at: index++, groupId: null, phase: "questionnaire" })
       for (const field of item.fields) {
-        nodes.push({ label: field.label, cond: field.visibleIf, at: index, groupId: item.group.id })
+        nodes.push({ label: field.label, cond: field.visibleIf, at: index, groupId: item.group.id, phase: effectivePhase(field) })
         position.set(field.key, index++)
       }
     }
@@ -234,6 +245,9 @@ export function checkQuestionnaire(input: ParsedQuestionnaire): string | null {
       }
       if (target.groupId !== null && target.groupId !== node.groupId) {
         return `La condition de « ${node.label} » ne peut citer un champ de bloc que depuis le même bloc`
+      }
+      if (node.phase === "questionnaire" && effectivePhase(target) === "documents") {
+        return `La condition de « ${node.label} » ne peut pas citer « ${target.label} », demandé seulement après le paiement`
       }
     }
     for (const rule of rules(node.cond)) {

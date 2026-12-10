@@ -25,7 +25,7 @@ function base(patch: Partial<QuestionnaireInput> = {}): QuestionnaireInput {
       f("capital", { fieldType: "amount", sortOrder: 20 }),
       f("nom", { stepRef: "s2", groupRef: "g1", sortOrder: 10 }),
       f("apport", { stepRef: "s2", groupRef: "g1", fieldType: "radio", options: ["Numéraire", "Nature"], sortOrder: 20 }),
-      f("piece", { stepRef: "s2", groupRef: "g1", fieldType: "file", sortOrder: 30 }),
+      f("piece", { stepRef: "s2", groupRef: "g1", fieldType: "file", phase: "documents", sortOrder: 30 }),
     ],
     ...patch,
   }
@@ -65,6 +65,22 @@ describe("questionnaireSchema", () => {
     const onFile = base()
     onFile.fields.push(f("apres", { stepRef: "s2", sortOrder: 99, visibleIf: { fieldKey: "piece", operator: "filled" } }))
     expect(error(onFile)).toMatch(/bloc que depuis le même bloc|pièce jointe/)
+  })
+
+  it("impose les phases du parcours sans compte (pièces après paiement)", () => {
+    // Pièce jointe : toujours demandée après le paiement.
+    expect(error(withField("piece", { phase: "questionnaire" }))).toMatch(/doit être demandée après le paiement/)
+    // Un bloc doit avoir au moins un champ du questionnaire (son nombre d'éléments se choisit avant paiement).
+    const docsOnly = base()
+    docsOnly.fields = docsOnly.fields.map((x) => (x.groupRef ? { ...x, phase: "documents" as const } : x))
+    expect(error(docsOnly)).toMatch(/au moins un champ du questionnaire/)
+    // Un champ du questionnaire ne peut dépendre d'un champ demandé après le paiement.
+    const input = withField("capital", { phase: "documents" })
+    input.fields.push(f("x", { sortOrder: 30, visibleIf: { fieldKey: "capital", operator: "filled" } }))
+    expect(error(input)).toMatch(/seulement après le paiement/)
+    // L'inverse est permis : une pièce peut dépendre d'une réponse du questionnaire.
+    const ok = withField("piece", { visibleIf: { fieldKey: "apport", operator: "equals", value: "Nature" } })
+    expect(error(ok)).toBeNull()
   })
 
   it("refuse de citer un champ de bloc depuis l'extérieur du bloc", () => {

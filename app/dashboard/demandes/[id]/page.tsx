@@ -90,6 +90,20 @@ export default async function RequestDetailPage({
         </ul>
       )}
 
+      {req.status === "awaiting_documents" && (
+        <Card className="mt-6 flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning/5 p-4">
+          <div className="text-sm">
+            <p className="font-semibold">Dernière étape : vos pièces justificatives</p>
+            <p className="text-muted-foreground">
+              Déposez les pièces demandées pour que nos juristes commencent le traitement de votre démarche.
+            </p>
+          </div>
+          <Link href={`/dashboard/demandes/${req.publicId}/pieces`} className={buttonVariants({ size: "sm" })}>
+            Déposer mes pièces
+          </Link>
+        </Card>
+      )}
+
       {canSubmit && (
         <Card className="mt-6 flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning/5 p-4">
           <p className="text-sm">

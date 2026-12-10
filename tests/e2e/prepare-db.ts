@@ -14,7 +14,7 @@ async function main() {
   await db.execute(sql`
     TRUNCATE "audit_log", "invoice", "invoice_counter", "payment", "request_event", "request_value", "request_deliverable", "request_message", "request_message_notification", "request", "document_field", "document_field_group", "document_step",
       "document_type", "obligation", "subscription", "company", "legal_advice", "legal_template",
-      "resource_article", "category", "rateLimit", "twoFactor", "session", "account", "verification", "user"
+      "resource_article", "category", "rateLimit", "twoFactor", "session", "account", "verification", "email_preference", "user"
     RESTART IDENTITY CASCADE
   `)
   await seedDatabase()

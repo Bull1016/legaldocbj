@@ -24,7 +24,9 @@ export default async function ServiceDetailPage({
 
   const layout = buildLayout(await loadFormDefinition(service.id))
   const user = await getSessionUser()
-  const cta = user ? `/dashboard/nouvelle-demande?service=${service.slug}` : `/sign-up?next=/services/${service.slug}`
+  // Visiteur : questionnaire sans compte (compte et paiement à la fin). Client connecté :
+  // assistant de l'espace client, avec sauvegarde automatique du brouillon.
+  const cta = user ? `/dashboard/nouvelle-demande?service=${service.slug}` : `/services/${service.slug}/commencer`
 
   const typeLabel = (t: string) => FIELD_TYPES.find((f) => f.value === t)?.label ?? t
 
@@ -113,9 +115,9 @@ export default async function ServiceDetailPage({
           <WhatsAppButton size="lg" topic={service.name} label="Une question ? WhatsApp" />
           {!user && (
             <p className="text-sm text-muted-foreground">
-              Vous avez déjà un compte ?{" "}
+              Sans engagement : le compte et le paiement viennent à la fin.{" "}
               <Link href={`/sign-in?next=/services/${service.slug}`} className="font-medium text-primary underline">
-                Connectez-vous
+                Déjà client ?
               </Link>
             </p>
           )}

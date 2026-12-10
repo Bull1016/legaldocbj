@@ -102,7 +102,7 @@ export function RequestMessages({
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {viewer === "client"
-          ? "Échangez avec l'agent qui traite votre demande. Pour transmettre une pièce, modifiez votre demande."
+          ? "Échangez avec l'agent qui traite votre demande. Les pièces se déposent depuis la demande, pas dans la messagerie."
           : "Échanges avec le client sur cette demande. Le client est prévenu par e-mail (au plus un e-mail toutes les 30 minutes)."}
       </p>
       <Separator className="my-4" />

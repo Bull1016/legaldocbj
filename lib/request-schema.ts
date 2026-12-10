@@ -11,12 +11,14 @@ import {
   isFilled,
   parseMultiValue,
   resolveForm,
+  restrictToPhase,
   type Answers,
   type FormDefinition,
   type FormFieldDef,
   type LayoutStep,
   type VisibleIf,
 } from "@/lib/form-logic"
+import type { FieldPhase } from "@/lib/status"
 
 // ---------------------------------------------------------------------------
 // Conditions : schéma de `visibleIf` (saisi dans le back-office, stocké en jsonb)
@@ -230,11 +232,17 @@ export type ValidateOptions = {
   /** Limiter les erreurs à une étape (clé de `buildLayout`) : validation au passage d'étape. */
   stepKey?: string
   layout?: LayoutStep[]
+  /**
+   * Ne valider (et ne renvoyer) que les champs d'une phase : `questionnaire` avant paiement,
+   * `documents` pour les pièces. En phase `documents`, le nombre d'éléments des blocs est
+   * celui du questionnaire : il n'est pas contrôlé. Absent : tout le questionnaire.
+   */
+  phase?: FieldPhase
 }
 
 export function validateAnswers(def: FormDefinition, answers: Answers, options: ValidateOptions): AnswersValidation {
   const layout = options.layout ?? buildLayout(def)
-  const resolved = resolveForm(def, answers, layout)
+  const resolved = restrictToPhase(resolveForm(def, answers, layout), options.phase)
   const values: CleanValue[] = []
   const errors: Record<string, string> = {}
   const submit = options.mode === "submit"
@@ -263,11 +271,12 @@ export function validateAnswers(def: FormDefinition, answers: Answers, options: 
       }
 
       const { group } = item
-      if (item.itemCount > group.maxItems) {
+      const countChecked = options.phase !== "documents"
+      if (countChecked && item.itemCount > group.maxItems) {
         if (report) errors[groupErrorKey(group.key)] = `${group.label} : ${group.maxItems} au maximum`
         continue
       }
-      if (submit && item.itemCount < group.minItems && report) {
+      if (countChecked && submit && item.itemCount < group.minItems && report) {
         errors[groupErrorKey(group.key)] =
           `${group.label} : au moins ${group.minItems} ${group.itemLabel.toLowerCase()}${group.minItems > 1 ? "s" : ""}`
       }

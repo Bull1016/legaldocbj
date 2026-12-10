@@ -3,7 +3,7 @@
 import { db } from "@/lib/db"
 import { company, request, requestValue, requestEvent, documentType } from "@/lib/db/schema"
 import { requireUser } from "@/lib/session"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, notInArray, type SQL } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { randomBytes } from "node:crypto"
 import { z } from "zod"
@@ -16,7 +16,11 @@ import { logger } from "@/lib/logger"
 import { publicIdSchema } from "@/lib/public-id"
 import { loadFormDefinition } from "@/lib/questionnaire"
 import { validateAnswers } from "@/lib/request-schema"
-import type { Answers, FormDefinition } from "@/lib/form-logic"
+import { effectivePhase, type Answers, type FormDefinition } from "@/lib/form-logic"
+import { answersFromStoredValues, answersToActionInput } from "@/lib/request-answers"
+import { statusAfterQuestionnaire } from "@/lib/request-documents"
+import { createAuditLog } from "@/lib/audit"
+import type { FieldPhase } from "@/lib/status"
 
 function generateReference() {
   const y = new Date().getFullYear()
@@ -58,6 +62,13 @@ const createRequestSchema = z.object({
 const updateRequestSchema = z.object({
   id: publicIdSchema,
   ...answersInputSchema,
+  submit: z.boolean(),
+})
+
+const saveDocumentsSchema = z.object({
+  id: publicIdSchema,
+  values: z.array(submittedValueSchema).max(1000),
+  /** Faux : enregistrer sans transmettre ; vrai : pièces obligatoires exigées, puis soumission. */
   submit: z.boolean(),
 })
 
@@ -146,16 +157,18 @@ function toAnswers(def: FormDefinition, input: AnswersInput) {
  * obligatoires si `submit`) puis vérifie les pièces jointes. Les champs masqués par une
  * condition sont écartés : jamais enregistrés.
  * `knownFiles` : pièces déjà enregistrées pour cette demande (réutilisables telles quelles).
+ * `phase` : seuls les champs de cette phase sont validés et renvoyés (voir `validateAnswers`).
  */
 async function buildValueRows(
   userId: string,
   def: FormDefinition,
   input: AnswersInput,
   submit: boolean,
-  knownFiles: Map<string, string | null> = new Map()
+  knownFiles: Map<string, string | null> = new Map(),
+  phase?: FieldPhase
 ): Promise<ValueRow[]> {
   const { answers, fileNames } = toAnswers(def, input)
-  const result = validateAnswers(def, answers, { mode: submit ? "submit" : "draft" })
+  const result = validateAnswers(def, answers, { mode: submit ? "submit" : "draft", phase })
   const firstError = Object.values(result.errors)[0]
   if (firstError) throw new ActionError(firstError)
 
@@ -200,22 +213,34 @@ function storedAnswersInput(rows: { fieldId: number; itemIndex: number | null; v
 type SubmitOutcome = { paymentUrl?: string; paymentError?: string }
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 
+/** Phase du questionnaire modifiable selon le statut : le questionnaire seul pour un brouillon, tout en « Infos requises ». */
+function editablePhase(status: string): FieldPhase | undefined {
+  return status === "draft" ? "questionnaire" : undefined
+}
+
+/** Champs actifs de la phase « pièces » (leurs réponses sont gérées par `saveRequestDocuments`). */
+function documentFieldIds(def: FormDefinition): number[] {
+  return def.fields.filter((f) => effectivePhase(f) === "documents").map((f) => f.id)
+}
+
 /**
- * Soumission d'une demande (dans une transaction ouverte). Une démarche payante
- * jamais payée reste en brouillon : elle sera soumise au paiement.
+ * Soumission d'une demande (dans une transaction ouverte, réponses déjà écrites). Une
+ * démarche payante jamais payée reste en brouillon : elle sera soumise au paiement. Un
+ * brouillon dont des pièces obligatoires manquent passe en « Pièces attendues » (D1).
  */
 async function submitInTx(
   tx: Tx,
   req: typeof request.$inferSelect,
   price: number,
   actor: { id: string; name: string }
-): Promise<{ needsPayment: boolean }> {
+): Promise<{ needsPayment: boolean; status?: string }> {
   if (req.status === "draft" && price > 0 && req.paymentStatus !== "paid") {
     return { needsPayment: true }
   }
+  const nextStatus = req.status === "draft" ? await statusAfterQuestionnaire(tx, req.id, req.documentTypeId) : "submitted"
   const updated = await tx
     .update(request)
-    .set({ status: "submitted", updatedAt: new Date() })
+    .set({ status: nextStatus, updatedAt: new Date() })
     .where(and(eq(request.id, req.id), inArray(request.status, ["draft", "need_info"])))
     .returning({ id: request.id })
   if (updated.length === 0) throw new ActionError("Cette demande ne peut plus être soumise")
@@ -223,10 +248,15 @@ async function submitInTx(
     requestId: req.id,
     actorId: actor.id,
     actorName: actor.name,
-    type: "submitted",
-    message: req.status === "need_info" ? "Demande complétée et soumise à nouveau" : "Demande soumise",
+    type: nextStatus,
+    message:
+      req.status === "need_info"
+        ? "Demande complétée et soumise à nouveau"
+        : nextStatus === "awaiting_documents"
+          ? "Questionnaire validé, pièces justificatives attendues"
+          : "Demande soumise",
   })
-  return { needsPayment: false }
+  return { needsPayment: false, status: nextStatus }
 }
 
 async function startPaymentOutcome(requestId: number, user: { id: string; email: string; name: string }): Promise<SubmitOutcome> {
@@ -255,8 +285,9 @@ async function resolveOwnedCompany(userId: string, companyPublicId: string | nul
   return owned.id
 }
 
-async function writeValues(tx: Tx, requestId: number, rows: ValueRow[]) {
-  await tx.delete(requestValue).where(eq(requestValue.requestId, requestId))
+/** Remplace les réponses d'une demande ; `scope` limite les lignes remplacées (les autres sont conservées). */
+async function writeValues(tx: Tx, requestId: number, rows: ValueRow[], scope?: SQL) {
+  await tx.delete(requestValue).where(and(eq(requestValue.requestId, requestId), scope))
   if (rows.length > 0) {
     await tx.insert(requestValue).values(rows.map((r) => ({ ...r, requestId })))
   }
@@ -270,7 +301,8 @@ async function createRequestCore(
   const docType = await loadActiveDocumentType(input.documentTypeId)
   const companyId = await resolveOwnedCompany(user.id, input.companyId)
   const def = await loadFormDefinition(docType.id)
-  const rows = await buildValueRows(user.id, def, input, input.submit)
+  // Création : le questionnaire seul ; les pièces sont demandées après le paiement (D1).
+  const rows = await buildValueRows(user.id, def, input, input.submit, new Map(), "questionnaire")
   const paid = input.submit && docType.price > 0
 
   const reference = generateReference()
@@ -284,7 +316,7 @@ async function createRequestCore(
         documentTypeId: docType.id,
         companyId,
         lastStepId: resolveStepId(def, input.stepId),
-        status: input.submit && !paid ? "submitted" : "draft",
+        status: "draft",
       })
       .returning({ id: request.id, publicId: request.publicId })
 
@@ -292,19 +324,31 @@ async function createRequestCore(
       await tx.insert(requestValue).values(rows.map((r) => ({ ...r, requestId: created.id })))
     }
 
+    // Démarche gratuite soumise : en attente des pièces s'il en manque, sinon soumise.
+    const status = input.submit && !paid ? await statusAfterQuestionnaire(tx, created.id, docType.id) : "draft"
+    if (status !== "draft") {
+      await tx.update(request).set({ status, updatedAt: new Date() }).where(eq(request.id, created.id))
+    }
+
     await tx.insert(requestEvent).values({
       requestId: created.id,
       actorId: user.id,
       actorName: user.name,
-      type: input.submit && !paid ? "submitted" : "created",
-      message: !input.submit ? "Brouillon créé" : paid ? "Demande créée, en attente de paiement" : "Demande soumise",
+      type: status === "draft" ? "created" : status,
+      message: !input.submit
+        ? "Brouillon créé"
+        : paid
+          ? "Demande créée, en attente de paiement"
+          : status === "awaiting_documents"
+            ? "Questionnaire validé, pièces justificatives attendues"
+            : "Demande soumise",
     })
-    return created
+    return { ...created, status }
   })
 
   const outcome = paid ? await startPaymentOutcome(created.id, user) : {}
   revalidatePath("/dashboard")
-  return { id: created.publicId, reference, ...outcome }
+  return { id: created.publicId, reference, status: created.status, ...outcome }
 }
 
 /**
@@ -329,16 +373,21 @@ async function updateRequestCore(
   const requestId = row.req.id
 
   const def = await loadFormDefinition(row.req.documentTypeId)
+  const phase = editablePhase(row.req.status)
+  // Brouillon : seules les réponses du questionnaire sont remplacées (pièces conservées).
+  const docIds = phase === "questionnaire" ? documentFieldIds(def) : []
   const existing = await db.select().from(requestValue).where(eq(requestValue.requestId, requestId))
-  const knownFiles = new Map(existing.flatMap((v) => (v.fileUrl ? [[v.fileUrl, v.fileName] as const] : [])))
-  const rows = await buildValueRows(user.id, def, input, input.submit, knownFiles)
+  const replaceable = existing.filter((v) => !docIds.includes(v.fieldId))
+  const knownFiles = new Map(replaceable.flatMap((v) => (v.fileUrl ? [[v.fileUrl, v.fileName] as const] : [])))
+  const rows = await buildValueRows(user.id, def, input, input.submit, knownFiles, phase)
 
-  const { needsPayment } = await db.transaction(async (tx) => {
+  const { needsPayment, status } = await db.transaction(async (tx) => {
     const [current] = await tx.select().from(request).where(eq(request.id, requestId)).for("update")
-    if (!current || !editable.includes(current.status)) {
+    // Le statut ne doit pas avoir changé de phase entre la lecture et l'écriture.
+    if (!current || !editable.includes(current.status) || editablePhase(current.status) !== phase) {
       throw new ActionError("Cette demande ne peut plus être modifiée")
     }
-    await writeValues(tx, requestId, rows)
+    await writeValues(tx, requestId, rows, docIds.length > 0 ? notInArray(requestValue.fieldId, docIds) : undefined)
     await tx
       .update(request)
       .set({ lastStepId: resolveStepId(def, input.stepId), updatedAt: new Date() })
@@ -352,15 +401,10 @@ async function updateRequestCore(
         message: "Informations de la demande modifiées",
       })
     }
-    return input.submit ? submitInTx(tx, current, row.price, user) : { needsPayment: false }
+    return input.submit ? submitInTx(tx, current, row.price, user) : { needsPayment: false, status: current.status }
   })
 
-  // Pièces remplacées : suppression best effort, après le commit.
-  const keptUrls = new Set(rows.flatMap((r) => (r.fileUrl ? [r.fileUrl] : [])))
-  const replaced = existing.flatMap((v) => (v.fileUrl && !keptUrls.has(v.fileUrl) ? [v.fileUrl] : []))
-  if (replaced.length > 0) {
-    await del(replaced).catch((error) => logger.warn("Suppression des anciennes pièces impossible", { requestId, error }))
-  }
+  await deleteReplacedFiles(requestId, replaceable, rows)
 
   const outcome = needsPayment ? await startPaymentOutcome(requestId, user) : {}
   // Pas de revalidation pour la sauvegarde automatique : elle rafraîchirait la page en
@@ -369,13 +413,22 @@ async function updateRequestCore(
     revalidatePath(`/dashboard/demandes/${input.id}`)
     revalidatePath("/dashboard")
   }
-  return { id: input.id, ...outcome }
+  return { id: input.id, status, ...outcome }
+}
+
+/** Pièces remplacées : suppression best effort des blobs, après le commit. */
+async function deleteReplacedFiles(requestId: number, previous: { fileUrl: string | null }[], rows: ValueRow[]) {
+  const keptUrls = new Set(rows.flatMap((r) => (r.fileUrl ? [r.fileUrl] : [])))
+  const replaced = previous.flatMap((v) => (v.fileUrl && !keptUrls.has(v.fileUrl) ? [v.fileUrl] : []))
+  if (replaced.length > 0) {
+    await del(replaced).catch((error) => logger.warn("Suppression des anciennes pièces impossible", { requestId, error }))
+  }
 }
 
 // Create a request for a document type and store submitted field values.
 export async function createRequest(
   rawInput: unknown
-): Promise<ActionResult<{ id: string; reference: string } & SubmitOutcome>> {
+): Promise<ActionResult<{ id: string; reference: string; status: string } & SubmitOutcome>> {
   return runAction(async () => {
     const user = await requireUser()
     const input = createRequestSchema.parse(rawInput)
@@ -384,7 +437,7 @@ export async function createRequest(
 }
 
 /** Modification d'un brouillon ou d'une demande en « Infos requises ». */
-export async function updateRequest(rawInput: unknown): Promise<ActionResult<{ id: string } & SubmitOutcome>> {
+export async function updateRequest(rawInput: unknown): Promise<ActionResult<{ id: string; status?: string } & SubmitOutcome>> {
   return runAction(async () => {
     const user = await requireUser()
     const input = updateRequestSchema.parse(rawInput)
@@ -441,7 +494,8 @@ export async function submitRequest(id: string): Promise<ActionResult<SubmitOutc
       const inGroup = new Map(def.fields.map((f) => [f.id, f.groupId !== null && groupIds.has(f.groupId)]))
       const usable = values.filter((v) => inGroup.has(v.fieldId) && inGroup.get(v.fieldId) === (v.itemIndex !== null))
       const { answers } = toAnswers(def, storedAnswersInput(usable))
-      const firstError = Object.values(validateAnswers(def, answers, { mode: "submit" }).errors)[0]
+      const phase = editablePhase(row.req.status)
+      const firstError = Object.values(validateAnswers(def, answers, { mode: "submit", phase }).errors)[0]
       if (firstError) throw new ActionError(firstError)
 
       return { ...(await submitInTx(tx, row.req, row.price, user)), requestId }
@@ -452,5 +506,83 @@ export async function submitRequest(id: string): Promise<ActionResult<SubmitOutc
     revalidatePath(`/dashboard/demandes/${publicId}`)
     revalidatePath("/dashboard")
     return outcome
+  })
+}
+
+/**
+ * Dépôt des pièces justificatives après le paiement (statut « Pièces attendues », D1) :
+ * seuls les champs de la phase `documents` sont acceptés, les réponses du questionnaire
+ * (et le nombre d'éléments des blocs) restent celles enregistrées. `submit` exige les
+ * pièces obligatoires puis transmet la demande aux agents.
+ */
+export async function saveRequestDocuments(rawInput: unknown): Promise<ActionResult<{ id: string; status: string }>> {
+  return runAction(async () => {
+    const user = await requireUser()
+    const input = saveDocumentsSchema.parse(rawInput)
+
+    const [req] = await db
+      .select()
+      .from(request)
+      .where(and(eq(request.publicId, input.id), eq(request.userId, user.id)))
+      .limit(1)
+    if (!req) throw new ActionError("Demande introuvable")
+    if (req.status !== "awaiting_documents") throw new ActionError("Les pièces de cette demande ne sont plus modifiables")
+
+    const def = await loadFormDefinition(req.documentTypeId)
+    const docIds = documentFieldIds(def)
+    if (input.values.some((v) => !docIds.includes(v.fieldId))) throw new ActionError("Champ inconnu pour cette étape")
+
+    const existing = await db.select().from(requestValue).where(eq(requestValue.requestId, req.id))
+    const storedQuestionnaire = existing.filter((v) => !docIds.includes(v.fieldId))
+    const previousDocuments = existing.filter((v) => docIds.includes(v.fieldId))
+    // Réponses du questionnaire telles qu'enregistrées (elles alimentent les conditions) et
+    // nombre d'éléments de chaque bloc : le client ne peut changer ni l'un ni l'autre ici.
+    const { answers: stored, fileNames } = answersFromStoredValues(def, storedQuestionnaire)
+    const base = answersToActionInput(def, stored, fileNames)
+    const knownFiles = new Map(previousDocuments.flatMap((v) => (v.fileUrl ? [[v.fileUrl, v.fileName] as const] : [])))
+    const rows = await buildValueRows(
+      user.id,
+      def,
+      { values: [...base.values, ...input.values], groupCounts: base.groupCounts },
+      input.submit,
+      knownFiles,
+      "documents"
+    )
+
+    const status = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(request).where(eq(request.id, req.id)).for("update")
+      if (!current || current.status !== "awaiting_documents") {
+        throw new ActionError("Les pièces de cette demande ne sont plus modifiables")
+      }
+      if (docIds.length > 0) await writeValues(tx, req.id, rows, inArray(requestValue.fieldId, docIds))
+      const status = input.submit ? "submitted" : current.status
+      await tx.update(request).set({ status, updatedAt: new Date() }).where(eq(request.id, req.id))
+      if (input.submit) {
+        await tx.insert(requestEvent).values({
+          requestId: req.id,
+          actorId: user.id,
+          actorName: user.name,
+          type: "submitted",
+          message: "Pièces justificatives déposées, demande soumise",
+        })
+        await createAuditLog(
+          {
+            actorId: user.id,
+            actorRole: "client",
+            action: "REQUEST_DOCUMENTS_SUBMITTED",
+            entityType: "request",
+            entityId: req.id,
+            details: { reference: req.reference, files: rows.filter((r) => r.fileUrl).length },
+          },
+          tx
+        )
+      }
+      return status
+    })
+
+    await deleteReplacedFiles(req.id, previousDocuments, rows)
+    revalidatePath(`/dashboard/demandes/${input.id}`)
+    revalidatePath("/dashboard")
+    return { id: input.id, status }
   })
 }

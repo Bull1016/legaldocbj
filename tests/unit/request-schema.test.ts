@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { FormDefinition, FormFieldDef } from "@/lib/form-logic"
+import { effectivePhase, type Answers, type FormDefinition, type FormFieldDef } from "@/lib/form-logic"
 import {
   boundedVisibleIfSchema,
   buildRequestSchema,
@@ -190,5 +190,56 @@ describe("conversions des réponses", () => {
     expect(displayFieldValue({ type: "amount" }, "1000000")).toMatch(/^1\s000\s000 FCFA$/)
     expect(displayFieldValue({ type: "date" }, "2026-12-10")).toBe("10/12/2026")
     expect(displayFieldValue(undefined, null)).toBe("—")
+  })
+})
+
+describe("validation par phase (questionnaire avant paiement, pièces après)", () => {
+  const group = { id: 900, key: "associes", label: "Associés", itemLabel: "Associé", minItems: 2, maxItems: 5, visibleIf: null, stepId: null, sortOrder: 10 }
+  const nom = field("nom", { groupId: 900, sortOrder: 1 })
+  const cni = field("cni", { groupId: 900, type: "file", phase: "documents", sortOrder: 2 })
+  const forme = field("forme", { type: "select", options: ["SARL", "SA"], sortOrder: 1 })
+  const statuts = field("statuts_signes", {
+    type: "file",
+    phase: "documents",
+    sortOrder: 20,
+    visibleIf: { fieldKey: "forme", operator: "equals", value: "SA" },
+  })
+  const rib = field("rib", { phase: "documents", required: false, sortOrder: 30 })
+  const def: FormDefinition = { steps: [], groups: [group], fields: [forme, nom, cni, statuts, rib] }
+  const answers: Answers = {
+    values: { forme: "SA", rib: "BJ066" },
+    groups: { associes: [{ nom: "Awa", cni: "https://blob/a.pdf" }, { nom: "Koffi" }] },
+  }
+
+  it("questionnaire : seuls les champs du questionnaire sont exigés et renvoyés", () => {
+    const res = validateAnswers(def, answers, { mode: "submit", phase: "questionnaire" })
+    expect(res.errors).toEqual({})
+    expect(res.values.map((v) => v.field.key).sort()).toEqual(["forme", "nom", "nom"])
+  })
+
+  it("questionnaire : le minimum d'éléments d'un bloc reste contrôlé", () => {
+    const one = { ...answers, groups: { associes: [{ nom: "Awa" }] } }
+    expect(Object.keys(validateAnswers(def, one, { mode: "submit", phase: "questionnaire" }).errors)).toEqual([groupErrorKey("associes")])
+  })
+
+  it("pièces : pièces obligatoires exigées par élément, conditions évaluées sur le questionnaire", () => {
+    const res = validateAnswers(def, answers, { mode: "submit", phase: "documents" })
+    expect(Object.keys(res.errors).sort()).toEqual(["associes.1.cni", "statuts_signes"])
+    expect(res.values.map((v) => v.field.key).sort()).toEqual(["cni", "rib"])
+    // Pièce conditionnelle masquée par une réponse du questionnaire : plus exigée.
+    const sarl = { ...answers, values: { ...answers.values, forme: "SARL" } }
+    expect(Object.keys(validateAnswers(def, sarl, { mode: "submit", phase: "documents" }).errors)).toEqual(["associes.1.cni"])
+  })
+
+  it("pièces : le nombre d'éléments n'est pas recontrôlé", () => {
+    const one = { values: { forme: "SARL" }, groups: { associes: [{ nom: "Awa", cni: "https://blob/a.pdf" }] } }
+    expect(validateAnswers(def, one, { mode: "submit", phase: "documents" }).errors).toEqual({})
+  })
+
+  it("une pièce jointe est toujours en phase « pièces », même mal rangée", () => {
+    const misplaced = field("piece", { type: "file", phase: "questionnaire" })
+    expect(effectivePhase(misplaced)).toBe("documents")
+    const d: FormDefinition = { steps: [], groups: [], fields: [misplaced] }
+    expect(validateAnswers(d, { values: {}, groups: {} }, { mode: "submit", phase: "questionnaire" }).errors).toEqual({})
   })
 })

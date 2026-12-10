@@ -271,6 +271,9 @@ export const request = pgTable(
     assignedTo: text("assignedTo").references(() => user.id, { onDelete: "set null" }),
     notes: text("notes"),
     legalHold: boolean("legalHold").notNull().default(false),
+    // Relances d'un brouillon non payé (cron quotidien, J+1 puis J+3) : nombre envoyé et date du dernier.
+    draftReminderCount: integer("draftReminderCount").notNull().default(0),
+    draftReminderSentAt: timestamp("draftReminderSentAt"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
     updatedAt: timestamp("updatedAt").notNull().defaultNow(),
   },
@@ -280,11 +283,23 @@ export const request = pgTable(
     index("request_assigned_to_idx").on(table.assignedTo),
     check(
       "request_status_check",
-      sql`${table.status} in ('draft', 'submitted', 'in_review', 'need_info', 'completed', 'rejected')`
+      sql`${table.status} in ('draft', 'awaiting_documents', 'submitted', 'in_review', 'need_info', 'completed', 'rejected')`
     ),
     check("request_payment_status_check", sql`${table.paymentStatus} in ('unpaid', 'pending', 'paid')`),
   ]
 )
+
+// Préférences d'e-mails non transactionnels (relances des brouillons). Créée à la première
+// relance ; `unsubscribeToken` sert au lien de désinscription en un clic (jamais l'id du compte).
+export const emailPreference = pgTable("email_preference", {
+  userId: text("userId")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  unsubscribeToken: uuid("unsubscribeToken").notNull().defaultRandom().unique(),
+  draftRemindersOptOutAt: timestamp("draftRemindersOptOutAt"),
+  createdAt: timestamp("createdAt").notNull().defaultNow(),
+  updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+})
 
 // Submitted values for each field of a request (text or file).
 // fieldId n'a pas de clé étrangère : des valeurs historiques pointent vers des

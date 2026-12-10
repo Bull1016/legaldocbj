@@ -30,6 +30,7 @@ export async function adminGetStats() {
       submitted: countOf("submitted"),
       inReview: countOf("in_review"),
       needInfo: countOf("need_info"),
+      awaitingDocuments: countOf("awaiting_documents"),
       completed: countOf("completed"),
     },
     users: { total: totalUsers?.value ?? 0 },

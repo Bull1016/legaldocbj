@@ -274,7 +274,7 @@ Reste à faire avant de cocher ✅ :
 - [ ] Appliquer les migrations `0004` puis `0005` (`pnpm db:migrate`).
 - [ ] Ouvrir la PR et obtenir une CI verte (dont l'E2E).
 - [ ] Revoir les questionnaires des démarches réelles dans l'éditeur (étapes, conditions).
-- [ ] Lot C : exploiter `phase` (questionnaire sans compte, pièces après paiement).
+- [x] Lot C : exploiter `phase` (questionnaire sans compte, pièces après paiement).
 
 ---
 
@@ -289,6 +289,30 @@ Reste à faire avant de cocher ✅ :
 - Relance des brouillons non payés (cron quotidien, J+1 puis J+3, une fois chacune, désinscription en un clic), uniquement pour les comptes créés.
 
 **Tests** : E2E visiteur → questionnaire → inscription → paiement simulé → pièces → soumise ; intégration sur les nouvelles transitions et l'idempotence des relances.
+
+> 🚧 Réalisé sur `dev`, PR à ouvrir.
+
+**Réalisation (10/12/2026)**
+
+Fichiers principaux : `lib/status.ts` (statut `awaiting_documents` « Pièces attendues », transitions) ; `lib/db/schema.ts` + `drizzle/0006_draft_reminders.sql` (CHECK du statut en `NOT VALID`, colonnes de relance, table `email_preference`) et `drizzle/0007_validate_request_status.sql` ; `lib/form-logic.ts` (`effectivePhase`, `restrictToPhase`), `lib/request-schema.ts` (option `phase`), `lib/questionnaire-rules.ts` (règles de phase) ; `lib/request-documents.ts` (`statusAfterQuestionnaire`) ; `lib/fedapay.ts` (paiement → pièces attendues) ; `app/actions/requests.ts` (phases, `saveRequestDocuments`) ; `lib/draft-reminders.ts`, `app/api/cron/daily/route.ts`, `app/api/unsubscribe/route.ts`, `app/desinscription/page.tsx` ; `components/request-wizard/` (props `phase`, `mode="documents"`, `submitOverride`, `onStateChange` ; `guest-request-flow.tsx`) ; pages `services/[slug]/commencer`, `dashboard/demandes/[id]/pieces`, détail et modification de demande ; liens du quiz, du simulateur et de la page démarche.
+
+Écarts et précisions par rapport au plan :
+- **Sans compte** : l'état est conservé dans `localStorage` (30 jours, relu et revalidé côté serveur à la création) et effacé dès que la demande existe. Le client **connecté** qui démarre depuis une page démarche garde l'assistant de l'espace client (brouillon sauvegardé côté serveur).
+- **Compte dans le parcours** : connexion immédiate ; une inscription exige la confirmation d'e-mail (Better Auth), dont le lien ramène sur `/services/[slug]/commencer` au récapitulatif. Limite : il faut ouvrir le lien **dans le même navigateur** (sinon les réponses sont à ressaisir). Connexion avec 2FA : renvoi vers `/sign-in?next=…`.
+- **Phases** : une pièce jointe est toujours en phase `documents` (`effectivePhase`), même mal rangée ; l'éditeur refuse désormais une pièce en phase questionnaire, un bloc sans champ du questionnaire (son nombre d'éléments se choisit avant paiement) et une condition d'un champ du questionnaire portant sur un champ de la phase pièces. À la création et en brouillon, une pièce envoyée est **ignorée** (le contrôle de propriété a lieu au dépôt). « Infos requises » rouvre tout le questionnaire, pièces comprises.
+- **Pièces attendues** : seulement si des pièces **obligatoires** (visibles selon les réponses) manquent ; sinon la demande part directement en `submitted`. Statut calculé dans la transaction du paiement (ou de la soumission d'une démarche gratuite). Dépôt : phase `documents` seule, nombre d'éléments des blocs figé, « Enregistrer sans transmettre » possible. Le personnel peut passer `awaiting_documents` → `in_review` (pièces reçues par un autre canal), `need_info` ou `rejected`. E-mail de paiement : lien direct vers le dépôt des pièces.
+- **Relances** : clients vérifiés seulement, brouillons non payés de moins de 14 jours (pas de relance massive des anciens brouillons au déploiement), J+1 de la dernière activité puis 2 jours après la première, réservation par mise à jour conditionnelle. Désinscription : lien vers `/desinscription` (bouton, sans JavaScript) et en-têtes `List-Unsubscribe` / `List-Unsubscribe-Post` (POST `/api/unsubscribe`, un GET ne désinscrit pas).
+- Seed : la pièce d'identité des associés devient obligatoire (déposée après paiement).
+
+Tests :
+- Unitaires : validation par phase (`request-schema`, 5 cas), règles de phase de l'éditeur (`questionnaire-rules`).
+- Intégration (`tests/integration/documents-flow.test.ts`, 12 cas) : gratuite / payante → `awaiting_documents` ou `submitted`, idempotence du webhook rejoué, dépôt partiel puis complet, refus (champ du questionnaire, élément hors bloc, pièce d'autrui, demande d'autrui, statut), conservation des pièces d'un ancien brouillon, transitions du personnel, relances J+1/J+3 et double exécution, comptes exclus, désinscription (POST, GET sans effet, jeton inconnu). `actions.test.ts` et `questionnaire.test.ts` adaptés.
+- E2E (`tests/e2e/guest-flow.spec.ts`) : visiteur → questionnaire (forme préremplie, reprise après rechargement) → connexion dans le parcours → paiement simulé → « Pièces attendues » → étape pièces ; inscription dans le parcours (confirmation demandée, réponses conservées). Le téléversement réel n'est pas joué en E2E (Vercel Blob). Non lancé en local (navigateurs Playwright absents) ; parcours vérifié à la main sur une base locale.
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer les migrations `0006` puis `0007` (`pnpm db:migrate`).
+- [ ] Ouvrir la PR et obtenir une CI verte (dont l'E2E).
+- [ ] Repasser les questionnaires des démarches réelles dans l'éditeur (pièces en phase « Pièces », blocs avec au moins un champ du questionnaire).
 
 ---
 
@@ -417,7 +441,7 @@ Chaque sous-lot n'est fusionné que si :
 | A2 Factures | 🚧 réalisé sur `dev` : migration à appliquer, `COMPANY_*` à renseigner, PR et E2E à faire ; e-MECeF en attente de D2 | — | 2026-12-09 |
 | A3 Messagerie, WhatsApp | 🚧 réalisé sur `dev` : migration à appliquer, numéro WhatsApp à fournir (D8), PR et E2E à faire | — | 2026-12-09 |
 | B Moteur de questionnaire | 🚧 réalisé sur `dev` : migrations 0004/0005 à appliquer, PR et E2E à faire ; `phase` exploitée au lot C | — | 2026-12-10 |
-| C Parcours sans compte | ⏳ | — | — |
+| C Parcours sans compte | 🚧 réalisé sur `dev` : migrations 0006/0007 à appliquer, PR et E2E à faire | — | 2026-12-10 |
 | D Formules et frais | ⏳ | — | — |
 | E1 Génération d'actes | ⏳ | — | — |
 | E2 Signature électronique | ⏳ | — | — |

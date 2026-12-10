@@ -115,6 +115,8 @@ async function FormLoader({
       companies={companies.map((c) => ({ id: c.publicId, name: c.name }))}
       definition={definition}
       initialAnswers={{ values: prefill, groups: {} }}
+      // Questionnaire seul : les pièces sont demandées après le paiement (D1).
+      phase="questionnaire"
     />
   )
 }

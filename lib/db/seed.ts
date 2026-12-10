@@ -303,9 +303,8 @@ async function seedCompanyCreationQuestionnaire(documentTypeId: number) {
       label: "Pièce d'identité (CIP / passeport)",
       fieldKey: "associate_id_doc",
       fieldType: "file",
-      // Pièce demandée après le paiement (D1, lot C) : facultative dans le questionnaire.
-      required: false,
-      helpText: "Vous pourrez aussi la transmettre après le paiement.",
+      // Pièce demandée après le paiement (D1, lot C) : la demande attend son dépôt.
+      helpText: "Demandée après le paiement, une par associé.",
       phase: "documents",
       sortOrder: 80,
     },

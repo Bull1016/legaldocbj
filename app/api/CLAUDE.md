@@ -12,6 +12,7 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 | `uploads` | Jeton de téléversement Vercel Blob : `requests/{userId}/` pour le client (PDF/JPEG/PNG), `deliverables/{requestPublicId}/` réservé au personnel avec 2FA (+ DOCX) |
 | `webhooks/fedapay` | Webhook signé (HMAC, `lib/fedapay-webhook.ts`) |
 | `cron/data-retention`, `cron/daily` | Protégées par `CRON_SECRET`, planifiées dans `vercel.json` |
+| `unsubscribe` | Désinscription des relances par jeton : **POST** seulement (bouton de `/desinscription`, un clic RFC 8058) ; GET redirige vers la page sans rien changer |
 | `health` | Sonde de disponibilité |
 
 ## Webhook FedaPay (fait foi)
@@ -22,7 +23,7 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 
 ## Crons
 
-- `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7), reçus manquants des paiements approuvés (`issueMissingInvoices`).
+- `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7), reçus manquants des paiements approuvés (`issueMissingInvoices`), relance des brouillons non payés (`sendDraftReminders`, J+1 puis J+3).
 - `/api/cron/data-retention` : pièces, documents finaux et messages des demandes clôturées supprimés après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans avec leur reçu (cascade), sauf `legalHold`.
 
 ## Règles

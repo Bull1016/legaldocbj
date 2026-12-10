@@ -204,7 +204,7 @@ export default function QuizFormeJuridiquePage() {
             <CardFooter className="p-6 bg-muted/40 border-t flex flex-col gap-3 rounded-b-xl">
               <Button
                 nativeButton={false}
-                render={<Link href={`/dashboard/nouvelle-demande?forme=${result.forme}`} />}
+                render={<Link href={`/services/creation-entreprise/commencer?forme=${encodeURIComponent(result.forme)}`} />}
                 className="w-full py-6 text-base font-bold rounded-xl"
               >
                 Lancer la création de mon entreprise

@@ -6,6 +6,7 @@ import { createAuditLog } from "@/lib/audit"
 import { issueInvoiceForPayment } from "@/lib/invoices"
 import { logger } from "@/lib/logger"
 import { notifyPaymentConfirmed } from "@/lib/notifications"
+import { statusAfterQuestionnaire } from "@/lib/request-documents"
 import { SUBSCRIPTION_PERIOD_DAYS, addDays } from "@/lib/plans"
 import { eq, and, desc, ne, sql } from "drizzle-orm"
 
@@ -393,22 +394,29 @@ export async function processPaymentSuccess({
       .returning()
 
     let requestPublicId: string | null = null
+    let awaitingDocuments = false
     if (existingPayment.requestId) {
       const [req] = await tx.select().from(request).where(eq(request.id, existingPayment.requestId)).for("update")
       if (req) {
         requestPublicId = req.publicId
-        // Paiement à la soumission : un brouillon payé part chez les agents.
-        const submitNow = req.status === "draft"
+        // Paiement à la soumission : un brouillon payé part chez les agents, ou attend
+        // d'abord les pièces justificatives obligatoires (décision D1).
+        const nextStatus = req.status === "draft" ? await statusAfterQuestionnaire(tx, req.id, req.documentTypeId) : null
+        awaitingDocuments = nextStatus === "awaiting_documents"
         await tx
           .update(request)
-          .set({ paymentStatus: "paid", ...(submitNow ? { status: "submitted" } : {}), updatedAt: now })
+          .set({ paymentStatus: "paid", ...(nextStatus ? { status: nextStatus } : {}), updatedAt: now })
           .where(eq(request.id, req.id))
         await tx.insert(requestEvent).values({
           requestId: req.id,
           actorId: existingPayment.userId,
           actorName: null,
-          type: submitNow ? "submitted" : "paid",
-          message: submitNow ? "Paiement reçu, demande soumise" : "Paiement reçu",
+          type: nextStatus ?? "paid",
+          message: awaitingDocuments
+            ? "Paiement reçu, pièces justificatives attendues"
+            : nextStatus
+              ? "Paiement reçu, demande soumise"
+              : "Paiement reçu",
         })
       }
     }
@@ -462,7 +470,7 @@ export async function processPaymentSuccess({
       tx
     )
 
-    return { alreadyApproved: false as const, payment: existingPayment, requestPublicId }
+    return { alreadyApproved: false as const, payment: existingPayment, requestPublicId, awaitingDocuments }
   })
 
   if (outcome.alreadyApproved) {
@@ -476,7 +484,10 @@ export async function processPaymentSuccess({
       reference,
       amount: outcome.payment.amount,
       // Lien de l'e-mail : UUID public de la demande, jamais l'id interne.
-      path: outcome.requestPublicId ? `/dashboard/demandes/${outcome.requestPublicId}` : "/dashboard/abonnement",
+      path: outcome.requestPublicId
+        ? `/dashboard/demandes/${outcome.requestPublicId}${outcome.awaitingDocuments ? "/pieces" : ""}`
+        : "/dashboard/abonnement",
+      documentsRequired: outcome.awaitingDocuments,
     })
   }
 

@@ -9,6 +9,8 @@ Chargé quand on écrit ou lance des tests.
 | `e2e/` | Playwright, lance `pnpm dev` sur `:3200`, base vidée. Comptes dans `users.ts`, base préparée par `prepare-db.ts` | `E2E_DATABASE_URL=… pnpm test:e2e` |
 | `stubs/` | Remplacements de modules pour les tests | — |
 
+Lot C : `integration/documents-flow.test.ts` (pièces après paiement, transitions, relances, désinscription), `e2e/guest-flow.spec.ts` (visiteur → connexion dans le parcours → paiement simulé → pièces attendues ; le téléversement réel n'est pas joué en E2E).
+
 ## Règles
 
 - Les suites d'intégration et E2E **refusent une base non locale** : ne jamais pointer vers une base partagée.

@@ -65,16 +65,69 @@ export async function notifyRequestStatusChanged(input: {
   )
 }
 
-export async function notifyPaymentConfirmed(input: { to: string; reference: string; amount: number; path: string }) {
+export async function notifyPaymentConfirmed(input: {
+  to: string
+  reference: string
+  amount: number
+  path: string
+  /** Pièces justificatives encore à déposer (statut « Pièces attendues »). */
+  documentsRequired?: boolean
+}) {
+  const next = input.documentsRequired
+    ? "<p><strong>Dernière étape :</strong> déposez vos pièces justificatives depuis votre espace pour que nos juristes commencent le traitement.</p>"
+    : "<p>Merci de votre confiance !</p>"
   await safeSend(
     input.to,
     `Confirmation de votre paiement - Ref: ${input.reference}`,
     layout(
       "Paiement confirmé",
-      `<p>Votre paiement de <strong>${escapeHtml(formatPrice(input.amount))}</strong> a bien été reçu.</p><p>Merci de votre confiance !</p>`,
-      { href: appUrl(input.path), label: "Accéder à mon espace" }
+      `<p>Votre paiement de <strong>${escapeHtml(formatPrice(input.amount))}</strong> a bien été reçu.</p>${next}`,
+      { href: appUrl(input.path), label: input.documentsRequired ? "Déposer mes pièces" : "Accéder à mon espace" }
     )
   )
+}
+
+/** Relance d'un brouillon non payé (J+1 puis J+3), avec lien de désinscription en un clic. */
+export async function notifyDraftReminder(input: {
+  to: string
+  name: string
+  requestPublicId: string
+  reference: string
+  documentTypeName: string
+  /** 1 : première relance, 2 : dernière. */
+  attempt: number
+  /** Page de désinscription (lien du texte). */
+  unsubscribeUrl: string
+  /** Désinscription en un clic depuis la messagerie (RFC 8058, POST). */
+  oneClickUrl: string
+}) {
+  const intro =
+    input.attempt > 1
+      ? `Votre demande « ${input.documentTypeName} » (${input.reference}) est toujours en attente. Vos réponses sont enregistrées : il ne reste qu'à la finaliser.`
+      : `Vous avez commencé la démarche « ${input.documentTypeName} » (${input.reference}). Vos réponses sont enregistrées : reprenez là où vous vous étiez arrêté.`
+  try {
+    await sendEmail({
+      to: input.to,
+      subject: `Votre démarche vous attend — ${input.documentTypeName}`,
+      html: layout(
+        "Finalisez votre démarche",
+        `<p>Bonjour ${escapeHtml(input.name)},</p><p>${escapeHtml(intro)}</p><p>Une question ? Répondez-nous depuis votre espace ou par WhatsApp.</p>
+<p style="color:#6b7280;font-size:12px">Vous ne souhaitez plus recevoir ces rappels ? <a href="${escapeHtml(input.unsubscribeUrl)}">Se désinscrire</a>.</p>`,
+        { href: appUrl(`/dashboard/demandes/${input.requestPublicId}`), label: "Reprendre ma démarche" }
+      ),
+      headers: {
+        "List-Unsubscribe": `<${input.oneClickUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    })
+  } catch (error) {
+    logger.error("Envoi d'e-mail impossible", { subject: "relance brouillon", error })
+  }
+}
+
+/** URL absolue de l'application (liens des e-mails). */
+export function absoluteAppUrl(path: string) {
+  return appUrl(path)
 }
 
 export async function notifyLegalAdviceAnswered(input: { to: string; name: string; advicePublicId: string; subject: string }) {

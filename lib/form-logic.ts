@@ -2,7 +2,7 @@
 // Module PUR : aucune dépendance serveur, importé à l'identique par l'assistant client
 // (components/request-wizard) et par les server actions. Ne rien y ajouter qui lise la base.
 
-import type { FieldType } from "@/lib/status"
+import type { FieldPhase, FieldType } from "@/lib/status"
 
 // ---------------------------------------------------------------------------
 // Conditions d'affichage (`visibleIf`)
@@ -330,6 +330,39 @@ export function resolveForm(def: FormDefinition, answers: Answers, layout: Layou
 
     const visible = resolved.some((r) => r.visible)
     return { ...step, resolved, visible }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Phases (décision D1) : questionnaire avant paiement, pièces après
+// ---------------------------------------------------------------------------
+
+/**
+ * Phase effective d'un champ : une pièce jointe est toujours demandée après le paiement
+ * (le questionnaire peut se remplir sans compte, donc sans téléversement).
+ */
+export function effectivePhase(field: Pick<FormFieldDef, "type" | "phase">): FieldPhase {
+  return field.type === "file" ? "documents" : field.phase
+}
+
+/**
+ * Limite la résolution à une phase : les champs d'une autre phase sont masqués (mais leurs
+ * réponses continuent d'alimenter les conditions), un bloc n'est visible que s'il contient
+ * au moins un champ de la phase. Sans phase : tout le questionnaire (« Infos requises »).
+ */
+export function restrictToPhase(steps: ResolvedStep[], phase?: FieldPhase): ResolvedStep[] {
+  if (!phase) return steps
+  return steps.map((step) => {
+    const resolved: ResolvedItem[] = step.resolved.map((item) => {
+      if (item.kind === "field") return { ...item, visible: item.visible && effectivePhase(item.field) === phase }
+      const keep = new Set(item.fields.filter((f) => effectivePhase(f) === phase).map((f) => f.key))
+      return {
+        ...item,
+        visible: item.visible && keep.size > 0,
+        visibleFieldKeys: item.visibleFieldKeys.map((keys) => new Set([...keys].filter((k) => keep.has(k)))),
+      }
+    })
+    return { ...step, resolved, visible: resolved.some((r) => r.visible) }
   })
 }
 

@@ -74,7 +74,7 @@ describe("createRequest", () => {
     expect(result).toEqual({ ok: false, error: "Champ inconnu pour cette démarche" })
   })
 
-  it("refuse une pièce jointe qui n'appartient pas à l'utilisateur", async () => {
+  it("ignore une pièce jointe à la création : les pièces sont déposées après le paiement (D1)", async () => {
     session.current = await createUser("client")
     const type = await createDocumentType(0)
     const file = await addField(type.id, { fieldType: "file", required: false })
@@ -83,7 +83,8 @@ describe("createRequest", () => {
       values: [{ fieldId: file.id, fileUrl: "https://x.private.blob.vercel-storage.com/requests/autre/x.pdf" }],
       submit: false,
     })
-    expect(result).toEqual({ ok: false, error: "Pièce jointe non autorisée" })
+    expect(result.ok).toBe(true)
+    expect(await db.select().from(requestValue)).toHaveLength(0)
   })
 
   it("refuse une option de liste non proposée", async () => {
