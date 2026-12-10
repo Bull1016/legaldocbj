@@ -12,8 +12,11 @@ import {
   bigint,
   uuid,
   primaryKey,
+  unique,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
+import type { VisibleIf } from "@/lib/form-logic"
 
 // ---------------------------------------------------------------------------
 // Better Auth tables (column names must stay camelCase to match Better Auth)
@@ -150,6 +153,60 @@ export const documentType = pgTable(
   (table) => [check("document_type_price_check", sql`${table.price} >= 0`)]
 )
 
+// Étapes du questionnaire d'une démarche (un écran par étape côté client).
+// Un champ sans étape tombe dans une étape virtuelle « Informations » (compatibilité).
+// Une étape retirée mais encore référencée par un champ (archivé) est archivée, pas supprimée.
+export const documentStep = pgTable(
+  "document_step",
+  {
+    id: serial("id").primaryKey(),
+    documentTypeId: integer("documentTypeId")
+      .notNull()
+      .references(() => documentType.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description"),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [index("document_step_document_type_id_idx").on(table.documentTypeId)]
+)
+
+// Bloc répétable (ex. « Associés ») : ses champs sont saisis une fois par élément,
+// les réponses portent request_value.itemIndex (0, 1, …).
+export const documentFieldGroup = pgTable(
+  "document_field_group",
+  {
+    id: serial("id").primaryKey(),
+    documentTypeId: integer("documentTypeId")
+      .notNull()
+      .references(() => documentType.id, { onDelete: "cascade" }),
+    stepId: integer("stepId").references(() => documentStep.id, { onDelete: "set null" }),
+    key: text("key").notNull(),
+    label: text("label").notNull(),
+    itemLabel: text("itemLabel").notNull(),
+    minItems: integer("minItems").notNull().default(1),
+    maxItems: integer("maxItems").notNull().default(10),
+    // Condition d'affichage du bloc entier (voir lib/form-logic.ts).
+    visibleIf: jsonb("visibleIf").$type<VisibleIf>(),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: timestamp("createdAt").notNull().defaultNow(),
+    updatedAt: timestamp("updatedAt").notNull().defaultNow(),
+  },
+  (table) => [
+    index("document_field_group_document_type_id_idx").on(table.documentTypeId),
+    uniqueIndex("document_field_group_active_key_idx")
+      .on(table.documentTypeId, table.key)
+      .where(sql`${table.archived} = false`),
+    check(
+      "document_field_group_items_check",
+      sql`${table.minItems} >= 0 and ${table.maxItems} >= 1 and ${table.maxItems} <= 50 and ${table.minItems} <= ${table.maxItems}`
+    ),
+  ]
+)
+
 // Fields the admin/agent defines for a given document type.
 // Un champ déjà utilisé par des demandes n'est jamais supprimé : il est archivé
 // pour que l'historique garde son libellé.
@@ -160,12 +217,19 @@ export const documentField = pgTable(
     documentTypeId: integer("documentTypeId")
       .notNull()
       .references(() => documentType.id, { onDelete: "cascade" }),
+    stepId: integer("stepId").references((): AnyPgColumn => documentStep.id, { onDelete: "set null" }),
+    groupId: integer("groupId").references((): AnyPgColumn => documentFieldGroup.id, { onDelete: "set null" }),
     label: text("label").notNull(),
     fieldKey: text("fieldKey").notNull(),
     fieldType: text("fieldType").notNull().default("text"),
     required: boolean("required").notNull().default(true),
-    options: jsonb("options").$type<string[]>(), // options d'une liste déroulante
+    options: jsonb("options").$type<string[]>(), // options d'une liste (select, radio, multiselect)
     helpText: text("helpText"),
+    placeholder: text("placeholder"),
+    // Condition d'affichage (voir lib/form-logic.ts) ; un champ masqué n'est jamais enregistré.
+    visibleIf: jsonb("visibleIf").$type<VisibleIf>(),
+    // questionnaire : saisi avant le paiement ; documents : pièces demandées après (décision D1, lot C).
+    phase: text("phase").notNull().default("questionnaire"),
     sortOrder: integer("sortOrder").notNull().default(0),
     archived: boolean("archived").notNull().default(false),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
@@ -178,8 +242,9 @@ export const documentField = pgTable(
       .where(sql`${table.archived} = false`),
     check(
       "document_field_type_check",
-      sql`${table.fieldType} in ('text', 'textarea', 'date', 'number', 'select', 'file')`
+      sql`${table.fieldType} in ('text', 'textarea', 'date', 'number', 'select', 'file', 'email', 'phone', 'checkbox', 'radio', 'multiselect', 'amount')`
     ),
+    check("document_field_phase_check", sql`${table.phase} in ('questionnaire', 'documents')`),
   ]
 )
 
@@ -199,6 +264,9 @@ export const request = pgTable(
       .references(() => documentType.id),
     companyId: integer("companyId").references(() => company.id, { onDelete: "set null" }),
     status: text("status").notNull().default("draft"),
+    // Dernière étape du questionnaire enregistrée (reprise du brouillon) ; sans clé étrangère :
+    // une étape supprimée ramène simplement à la première.
+    lastStepId: integer("lastStepId"),
     paymentStatus: text("paymentStatus").notNull().default("unpaid"), // unpaid | pending | paid
     assignedTo: text("assignedTo").references(() => user.id, { onDelete: "set null" }),
     notes: text("notes"),
@@ -232,12 +300,18 @@ export const requestValue = pgTable(
       .references(() => request.id, { onDelete: "cascade" }),
     fieldId: integer("fieldId").notNull(),
     fieldKey: text("fieldKey").notNull(),
+    // Rang de l'élément pour un champ de bloc répétable (0, 1, …) ; null hors bloc.
+    itemIndex: integer("itemIndex"),
     value: text("value"),
     fileUrl: text("fileUrl"),
     fileName: text("fileName"),
     createdAt: timestamp("createdAt").notNull().defaultNow(),
   },
-  (table) => [index("request_value_request_id_idx").on(table.requestId)]
+  (table) => [
+    index("request_value_request_id_idx").on(table.requestId),
+    unique("request_value_field_item_unique").on(table.requestId, table.fieldId, table.itemIndex).nullsNotDistinct(),
+    check("request_value_item_index_check", sql`${table.itemIndex} is null or ${table.itemIndex} >= 0`),
+  ]
 )
 
 // Activity log / status history for a request.

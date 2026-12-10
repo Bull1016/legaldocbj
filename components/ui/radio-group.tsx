@@ -54,7 +54,7 @@ export function RadioGroupItem({
       value={value}
       checked={isChecked}
       onChange={() => activeOnChange && activeOnChange(value)}
-      className={`h-4 w-4 cursor-pointer text-emerald-600 accent-emerald-600 focus:ring-emerald-500 ${className || ""}`}
+      className={`h-4 w-4 cursor-pointer accent-primary focus-visible:ring-2 focus-visible:ring-ring ${className || ""}`}
     />
   )
 }

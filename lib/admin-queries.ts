@@ -117,26 +117,6 @@ export async function adminGetRequestDetail(publicId: string) {
   return { request: req, documentType: docType, client, values, events, assignees, deliverables, invoices, messages }
 }
 
-/** Tous les champs d'une démarche, archivés compris (pour afficher l'historique). */
-export async function staffGetDocumentFields(documentTypeId: number) {
-  await requireStaff()
-  return db
-    .select()
-    .from(documentField)
-    .where(eq(documentField.documentTypeId, documentTypeId))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
-}
-
-/** Champs actifs, pour l'éditeur de champs (admin). */
-export async function adminGetDocumentFields(documentTypeId: number) {
-  await requireAdmin()
-  return db
-    .select()
-    .from(documentField)
-    .where(and(eq(documentField.documentTypeId, documentTypeId), eq(documentField.archived, false)))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
-}
-
 export async function adminGetUsers({ limit = PAGE_SIZE, offset = 0 }: { limit?: number; offset?: number } = {}) {
   await requireAdmin()
   return db

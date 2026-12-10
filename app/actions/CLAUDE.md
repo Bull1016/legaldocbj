@@ -1,6 +1,6 @@
 # app/actions — Server actions
 
-Chargé quand on touche aux server actions (`admin`, `requests`, `deliverables`, `messages`, `subscription`, `legal-advice`, `content`, `company`). Le contexte général est dans [`app/CLAUDE.md`](../CLAUDE.md).
+Chargé quand on touche aux server actions (`admin`, `questionnaire`, `requests`, `deliverables`, `messages`, `subscription`, `legal-advice`, `content`, `company`). Le contexte général est dans [`app/CLAUDE.md`](../CLAUDE.md).
 
 ## Règles de sécurité (non négociables)
 
@@ -11,6 +11,7 @@ Chargé quand on touche aux server actions (`admin`, `requests`, `deliverables`,
   3. **valide ses entrées à l'exécution** avec Zod ;
   4. signale les erreurs attendues avec `throw new ActionError("message en français")`.
 - Valider les valeurs fermées contre leurs listes : rôles (`ROLES`), statuts (`REQUEST_STATUSES`), types de champs (`FIELD_TYPES`).
+- Réponses d'une demande : toujours repasser par `validateAnswers` (`lib/request-schema.ts`) sur la définition chargée en base (`loadFormDefinition`) ; vérifier `itemIndex` contre les bornes du bloc. `saveDraftStepAction` : brouillons seulement, sans `request_event`.
 - Les changements de statut passent par `canStaffTransition()` (`lib/status.ts`) : ne jamais écrire un statut sans vérifier la transition.
 - Ne jamais faire confiance à un identifiant ou une URL envoyés par le client (`fieldId`, `fileUrl`, `userId`…) : vérifier l'appartenance côté serveur.
 - Les arguments des actions utilisent le `publicId` (validé par `publicIdSchema` de `lib/public-id.ts`), jamais l'id interne, sauf `fieldId` et `categoryId` imbriqués dans les formulaires.

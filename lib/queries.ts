@@ -1,8 +1,9 @@
 import { listRequestMessages } from "@/lib/messages"
 import { db } from "@/lib/db"
+import { loadFormDefinition } from "@/lib/questionnaire"
 import "server-only"
 
-import { company, documentType, documentField, invoice, legalAdvice, obligation, payment, request, requestDeliverable, requestEvent, requestValue, subscription } from "@/lib/db/schema"
+import { company, documentType, invoice, legalAdvice, obligation, payment, request, requestDeliverable, requestEvent, requestValue, subscription } from "@/lib/db/schema"
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 import { requireUser } from "@/lib/session"
 
@@ -30,15 +31,6 @@ export async function getDocumentTypeBySlug(slug: string) {
     .where(and(eq(documentType.slug, slug), eq(documentType.active, true)))
     .limit(1)
   return rows[0] ?? null
-}
-
-// Champs actifs (non archivés) d'une démarche, pour le formulaire client.
-export async function getFieldsForDocumentType(documentTypeId: number) {
-  return db
-    .select()
-    .from(documentField)
-    .where(and(eq(documentField.documentTypeId, documentTypeId), eq(documentField.archived, false)))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
 }
 
 // List the current user's requests with the document type name.
@@ -71,16 +63,12 @@ export async function getMyRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], values, events, fields, deliverables, invoices, messages] = await Promise.all([
+  const [[docType], values, events, definition, deliverables, invoices, messages] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db.select().from(requestValue).where(eq(requestValue.requestId, id)),
     db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
     // Archivés compris : l'historique garde ses libellés.
-    db
-      .select()
-      .from(documentField)
-      .where(eq(documentField.documentTypeId, req.documentTypeId))
-      .orderBy(asc(documentField.sortOrder), asc(documentField.id)),
+    loadFormDefinition(req.documentTypeId, { activeOnly: false }),
     // Documents finaux non retirés ; jamais l'URL du blob.
     db
       .select({
@@ -101,7 +89,7 @@ export async function getMyRequestDetail(publicId: string) {
     listRequestMessages(id),
   ])
 
-  return { request: req, documentType: docType, values, events, fields, deliverables, invoices, messages }
+  return { request: req, documentType: docType, values, events, definition, deliverables, invoices, messages }
 }
 
 export async function getMyLegalAdvice() {

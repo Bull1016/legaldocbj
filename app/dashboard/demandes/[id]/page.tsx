@@ -14,6 +14,7 @@ import { getSessionUser } from "@/lib/session"
 import { getMyRequestDetail } from "@/lib/queries"
 import { formatFileSize } from "@/lib/utils"
 import { RequestMessages } from "@/components/request-messages"
+import { RequestAnswersView } from "@/components/request-answers-view"
 import { canMessageOnStatus } from "@/lib/messages"
 
 
@@ -30,8 +31,7 @@ export default async function RequestDetailPage({
   const detail = await getMyRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, values, events, fields, deliverables, invoices, messages } = detail
-  const fieldLabel = (fieldId: number, key: string) => fields.find((f) => f.id === fieldId)?.label ?? key
+  const { request: req, documentType, values, events, definition, deliverables, invoices, messages } = detail
   const canSubmit = req.status === "draft" || req.status === "need_info"
   const price = documentType?.price ?? 0
   const awaitingPayment = req.status === "draft" && price > 0 && req.paymentStatus !== "paid"
@@ -168,33 +168,11 @@ export default async function RequestDetailPage({
         <Card className="p-6 lg:col-span-2">
           <h3 className="font-serif text-lg font-semibold">Informations soumises</h3>
           <Separator className="my-4" />
-          {values.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Aucune information n&apos;a encore été renseignée.</p>
-          ) : (
-            <dl className="space-y-4">
-              {values.map((v) => (
-                <div key={v.id} className="flex flex-col gap-1">
-                  <dt className="text-sm font-medium text-muted-foreground">{fieldLabel(v.fieldId, v.fieldKey)}</dt>
-                  <dd className="text-sm">
-                    {v.fileUrl ? (
-                      <a
-                        href={`/api/documents/${v.publicId}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-2 text-primary underline"
-                      >
-                        <FileText className="h-4 w-4" aria-hidden="true" />
-                        {v.fileName ?? "Fichier joint"}
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      </a>
-                    ) : (
-                      (v.value ?? "—")
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          <RequestAnswersView
+            definition={definition}
+            values={values}
+            emptyText="Aucune information n'a encore été renseignée."
+          />
         </Card>
 
         <Card className="p-6">

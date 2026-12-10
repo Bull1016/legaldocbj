@@ -63,11 +63,31 @@ export const SUBSCRIPTION_STATUSES = ["pending", "active", "canceled", "expired"
 export const FIELD_TYPES = [
   { value: "text", label: "Texte court" },
   { value: "textarea", label: "Texte long" },
+  { value: "email", label: "Adresse e-mail" },
+  { value: "phone", label: "Téléphone (+229)" },
   { value: "date", label: "Date" },
   { value: "number", label: "Nombre" },
+  { value: "amount", label: "Montant (FCFA)" },
   { value: "select", label: "Liste déroulante" },
+  { value: "radio", label: "Choix unique (boutons)" },
+  { value: "multiselect", label: "Choix multiple" },
+  { value: "checkbox", label: "Case à cocher" },
   { value: "file", label: "Fichier / pièce jointe" },
 ] as const
+
+/** Types dont les valeurs possibles sont listées dans `options`. */
+export const OPTION_FIELD_TYPES = ["select", "radio", "multiselect"] as const
+
+export function fieldTypeHasOptions(type: string): boolean {
+  return (OPTION_FIELD_TYPES as readonly string[]).includes(type)
+}
+
+export const FIELD_PHASES = [
+  { value: "questionnaire", label: "Questionnaire (avant paiement)" },
+  { value: "documents", label: "Pièces (après paiement)" },
+] as const
+export type FieldPhase = (typeof FIELD_PHASES)[number]["value"]
+export const FIELD_PHASE_VALUES = FIELD_PHASES.map((p) => p.value) as [FieldPhase, ...FieldPhase[]]
 
 export type FieldType = (typeof FIELD_TYPES)[number]["value"]
 export const FIELD_TYPE_VALUES = FIELD_TYPES.map((t) => t.value) as [FieldType, ...FieldType[]]

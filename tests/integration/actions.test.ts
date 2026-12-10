@@ -4,7 +4,8 @@ import { db } from "@/lib/db"
 import { auditLog, documentField, request, requestValue } from "@/lib/db/schema"
 // vi.mock est remonté avant ces imports par Vitest.
 import { createRequest, submitRequest } from "@/app/actions/requests"
-import { adminSaveDocumentFields, adminUpdateRequestStatus, adminUpdateUserRole } from "@/app/actions/admin"
+import { adminUpdateRequestStatus, adminUpdateUserRole } from "@/app/actions/admin"
+import { adminSaveQuestionnaire } from "@/app/actions/questionnaire"
 import { addField, createDocumentType, createRequest as insertRequest, createUser, resetDatabase, type TestUser } from "./helpers"
 
 /** UUID valide qui ne correspond à aucune ligne. */
@@ -98,7 +99,7 @@ describe("createRequest", () => {
     const type = await createDocumentType(0)
     await addField(type.id, { label: "Nom complet" })
     const result = await createRequest({ documentTypeId: type.publicId, values: [], submit: true })
-    expect(result).toEqual({ ok: false, error: 'Le champ "Nom complet" est obligatoire' })
+    expect(result).toEqual({ ok: false, error: "Le champ « Nom complet » est obligatoire" })
   })
 
   it("soumet directement une démarche gratuite, garde en brouillon une payante", async () => {
@@ -149,9 +150,10 @@ describe("back-office", () => {
     const req = await insertRequest(client.id, type.id)
     await db.insert(requestValue).values({ requestId: req.id, fieldId: used.id, fieldKey: "used", value: "x" })
 
-    const result = await adminSaveDocumentFields(type.publicId, [
-      { label: "Nouveau", fieldKey: "nouveau", fieldType: "text", required: false, sortOrder: 3 },
-    ])
+    const result = await adminSaveQuestionnaire(type.publicId, {
+      steps: [{ ref: "s", title: "Informations" }],
+      fields: [{ stepRef: "s", label: "Nouveau", fieldKey: "nouveau", fieldType: "text", required: false, sortOrder: 3 }],
+    })
     expect(result.ok).toBe(true)
     const fields = await db.select().from(documentField).where(eq(documentField.documentTypeId, type.id))
     expect(fields.find((f) => f.id === used.id)?.archived).toBe(true)

@@ -4,6 +4,8 @@ import {
   contentCategory,
   documentType,
   documentField,
+  documentFieldGroup,
+  documentStep,
   resourceArticle,
   legalTemplate,
 } from "@/lib/db/schema"
@@ -57,42 +59,7 @@ export async function seedDatabase() {
     .onConflictDoNothing({ target: documentType.slug })
 
   if (creation) {
-    // Fields for creation
-    await db.insert(documentField).values([
-      {
-        documentTypeId: creation.id,
-        label: "Dénomination sociale de la société",
-        fieldKey: "company_name",
-        fieldType: "text",
-        required: true,
-        sortOrder: 1,
-      },
-      {
-        documentTypeId: creation.id,
-        label: "Forme Juridique retenue",
-        fieldKey: "legal_form",
-        fieldType: "select",
-        options: ["Établissement", "SUARL", "SARL", "SAS", "SA"],
-        required: true,
-        sortOrder: 2,
-      },
-      {
-        documentTypeId: creation.id,
-        label: "Montant du Capital Social (FCFA)",
-        fieldKey: "capital_amount",
-        fieldType: "number",
-        required: true,
-        sortOrder: 3,
-      },
-      {
-        documentTypeId: creation.id,
-        label: "Copie de la pièce d'identité du gérant (CIP/Passeport)",
-        fieldKey: "identity_doc",
-        fieldType: "file",
-        required: true,
-        sortOrder: 4,
-      },
-    ])
+    await seedCompanyCreationQuestionnaire(creation.id)
   }
 
   // Seed Resources (Markdown : le HTML n'est pas interprété)
@@ -253,4 +220,130 @@ Fait à Cotonou, le {{date}}.`,
   }
 
   console.log("Database seeded successfully!")
+}
+
+/**
+ * Questionnaire de démonstration d'une création de société : étapes, associés répétables,
+ * conditions (apport en nature, gérant non associé). Contenu à faire valider par un juriste (D7).
+ */
+async function seedCompanyCreationQuestionnaire(documentTypeId: number) {
+  const [societe, associes, gerance] = await db
+    .insert(documentStep)
+    .values([
+      { documentTypeId, title: "La société", description: "Identité, forme et capital de la future société.", sortOrder: 10 },
+      { documentTypeId, title: "Les associés", description: "Une fiche par associé, avec son apport.", sortOrder: 20 },
+      { documentTypeId, title: "La gérance", description: "Qui dirigera la société.", sortOrder: 30 },
+    ])
+    .returning({ id: documentStep.id })
+
+  const [associates] = await db
+    .insert(documentFieldGroup)
+    .values({
+      documentTypeId,
+      stepId: associes.id,
+      key: "associes",
+      label: "Associés",
+      itemLabel: "Associé",
+      minItems: 1,
+      maxItems: 20,
+      sortOrder: 10,
+    })
+    .returning({ id: documentFieldGroup.id })
+
+  const inGroup = { stepId: associes.id, groupId: associates.id }
+  await db.insert(documentField).values([
+    { documentTypeId, stepId: societe.id, label: "Dénomination sociale de la société", fieldKey: "company_name", fieldType: "text", sortOrder: 10 },
+    {
+      documentTypeId,
+      stepId: societe.id,
+      label: "Forme juridique retenue",
+      fieldKey: "legal_form",
+      fieldType: "select",
+      options: ["Établissement", "SUARL", "SARL", "SAS", "SA"],
+      sortOrder: 20,
+    },
+    {
+      documentTypeId,
+      stepId: societe.id,
+      label: "Montant du capital social",
+      fieldKey: "capital_amount",
+      fieldType: "amount",
+      helpText: "Pas de minimum légal pour une SARL au Bénin (Acte uniforme OHADA révisé).",
+      sortOrder: 30,
+    },
+    { documentTypeId, stepId: societe.id, label: "Adresse du siège social", fieldKey: "head_office", fieldType: "text", placeholder: "Ex : Cotonou, quartier Haie Vive", sortOrder: 40 },
+    { documentTypeId, stepId: societe.id, label: "Activité principale", fieldKey: "activity", fieldType: "textarea", sortOrder: 50 },
+
+    { documentTypeId, ...inGroup, label: "Nom et prénoms", fieldKey: "associate_name", fieldType: "text", sortOrder: 10 },
+    { documentTypeId, ...inGroup, label: "Date de naissance", fieldKey: "associate_birthdate", fieldType: "date", sortOrder: 20 },
+    { documentTypeId, ...inGroup, label: "Téléphone", fieldKey: "associate_phone", fieldType: "phone", sortOrder: 30 },
+    { documentTypeId, ...inGroup, label: "Adresse e-mail", fieldKey: "associate_email", fieldType: "email", required: false, sortOrder: 40 },
+    {
+      documentTypeId,
+      ...inGroup,
+      label: "Nature de l'apport",
+      fieldKey: "associate_contribution_type",
+      fieldType: "radio",
+      options: ["Numéraire", "Nature"],
+      sortOrder: 50,
+    },
+    { documentTypeId, ...inGroup, label: "Montant de l'apport", fieldKey: "associate_contribution", fieldType: "amount", sortOrder: 60 },
+    {
+      documentTypeId,
+      ...inGroup,
+      label: "Description du bien apporté",
+      fieldKey: "associate_in_kind_description",
+      fieldType: "textarea",
+      visibleIf: { fieldKey: "associate_contribution_type", operator: "equals", value: "Nature" },
+      sortOrder: 70,
+    },
+    {
+      documentTypeId,
+      ...inGroup,
+      label: "Pièce d'identité (CIP / passeport)",
+      fieldKey: "associate_id_doc",
+      fieldType: "file",
+      // Pièce demandée après le paiement (D1, lot C) : facultative dans le questionnaire.
+      required: false,
+      helpText: "Vous pourrez aussi la transmettre après le paiement.",
+      phase: "documents",
+      sortOrder: 80,
+    },
+
+    {
+      documentTypeId,
+      stepId: gerance.id,
+      label: "Le gérant est-il l'un des associés ?",
+      fieldKey: "manager_is_associate",
+      fieldType: "radio",
+      options: ["Oui", "Non"],
+      sortOrder: 10,
+    },
+    {
+      documentTypeId,
+      stepId: gerance.id,
+      label: "Nom et prénoms du gérant",
+      fieldKey: "manager_name",
+      fieldType: "text",
+      visibleIf: { fieldKey: "manager_is_associate", operator: "equals", value: "Non" },
+      sortOrder: 20,
+    },
+    {
+      documentTypeId,
+      stepId: gerance.id,
+      label: "Téléphone du gérant",
+      fieldKey: "manager_phone",
+      fieldType: "phone",
+      visibleIf: { fieldKey: "manager_is_associate", operator: "equals", value: "Non" },
+      sortOrder: 30,
+    },
+    {
+      documentTypeId,
+      stepId: gerance.id,
+      label: "Je certifie l'exactitude des informations fournies",
+      fieldKey: "certification",
+      fieldType: "checkbox",
+      sortOrder: 40,
+    },
+  ])
 }

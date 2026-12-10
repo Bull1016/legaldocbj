@@ -1,10 +1,10 @@
 "use server"
 
-import { and, eq, inArray, isNull, ne } from "drizzle-orm"
+import { and, eq, isNull, ne } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
-import { documentField, documentType, request, requestDeliverable, requestEvent, requestValue, user } from "@/lib/db/schema"
+import { documentType, request, requestDeliverable, requestEvent, user } from "@/lib/db/schema"
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
@@ -13,7 +13,7 @@ import { notifyDeliverableAvailable, notifyRequestStatusChanged } from "@/lib/no
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import { publicIdSchema } from "@/lib/public-id"
 import { ROLES, isStaff } from "@/lib/roles"
-import { FIELD_TYPE_VALUES, REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
+import { REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
 
 // Chaque action : contrôle du rôle → validation Zod → écriture transactionnelle
 // → journal d'audit → revalidation. Les lectures sont dans lib/admin-queries.ts.
@@ -444,149 +444,4 @@ export async function adminSetDocumentTypeActive(id: string, active: boolean): P
   })
 }
 
-// ---------------------------------------------------------------------------
-// Champs d'une démarche
-// ---------------------------------------------------------------------------
-
-const fieldSchema = z
-  .object({
-    id: idSchema.optional(),
-    label: z.string().trim().min(1, "Chaque champ doit avoir un libellé").max(200, "Libellé trop long"),
-    fieldKey: z
-      .string()
-      .trim()
-      .regex(/^[a-zA-Z0-9_-]{1,64}$/, "Clé technique invalide (lettres, chiffres, tirets, underscores ; 64 max)"),
-    fieldType: z.enum(FIELD_TYPE_VALUES, { error: "Type de champ inconnu" }),
-    required: z.boolean(),
-    options: z.array(z.string().trim().min(1).max(100, "Option trop longue")).max(50, "50 options maximum").optional(),
-    helpText: z.string().trim().max(500, "Texte d'aide trop long").optional(),
-    sortOrder: z.number().int().min(0).max(1000),
-  })
-  .superRefine((field, ctx) => {
-    if (field.fieldType === "select" && (!field.options || field.options.length === 0)) {
-      ctx.addIssue({ code: "custom", message: `La liste « ${field.label} » doit avoir au moins une option` })
-    }
-  })
-
-const saveFieldsSchema = z
-  .object({
-    documentTypeId: publicIdSchema,
-    fields: z.array(fieldSchema).max(100, "100 champs maximum"),
-  })
-  .superRefine(({ fields }, ctx) => {
-    const keys = new Set<string>()
-    const ids = new Set<number>()
-    for (const f of fields) {
-      if (keys.has(f.fieldKey)) ctx.addIssue({ code: "custom", message: `La clé "${f.fieldKey}" est utilisée deux fois` })
-      keys.add(f.fieldKey)
-      if (f.id !== undefined) {
-        if (ids.has(f.id)) ctx.addIssue({ code: "custom", message: "Champ en double" })
-        ids.add(f.id)
-      }
-    }
-  })
-
-export type SaveFieldInput = z.input<typeof fieldSchema>
-
-/**
- * Mise à jour différentielle : les champs existants gardent leur identifiant
- * (les demandes déjà déposées gardent leurs libellés), les nouveaux sont créés,
- * les champs retirés sont supprimés s'ils n'ont jamais servi, archivés sinon.
- */
-export async function adminSaveDocumentFields(
-  documentTypeId: string,
-  fields: SaveFieldInput[]
-): Promise<ActionResult> {
-  return runAction(async () => {
-    const me = await requireAdmin()
-    const input = saveFieldsSchema.parse({ documentTypeId, fields })
-
-    await db.transaction(async (tx) => {
-      const [docType] = await tx
-        .select({ id: documentType.id })
-        .from(documentType)
-        .where(eq(documentType.publicId, input.documentTypeId))
-        .limit(1)
-      if (!docType) throw new ActionError("Démarche introuvable")
-      const typeId = docType.id
-
-      const existing = await tx
-        .select({ id: documentField.id, fieldKey: documentField.fieldKey })
-        .from(documentField)
-        .where(and(eq(documentField.documentTypeId, typeId), eq(documentField.archived, false)))
-      const existingIds = new Set(existing.map((f) => f.id))
-
-      for (const f of input.fields) {
-        if (f.id !== undefined && !existingIds.has(f.id)) throw new ActionError("Champ inconnu pour cette démarche")
-      }
-
-      const keptIds = new Set(input.fields.flatMap((f) => (f.id !== undefined ? [f.id] : [])))
-      const removedIds = existing.filter((f) => !keptIds.has(f.id)).map((f) => f.id)
-
-      let archived: number[] = []
-      let deleted: number[] = []
-      if (removedIds.length > 0) {
-        const used = await tx
-          .selectDistinct({ fieldId: requestValue.fieldId })
-          .from(requestValue)
-          .where(inArray(requestValue.fieldId, removedIds))
-        const usedIds = new Set(used.map((u) => u.fieldId))
-        archived = removedIds.filter((id) => usedIds.has(id))
-        deleted = removedIds.filter((id) => !usedIds.has(id))
-
-        if (archived.length > 0) {
-          await tx
-            .update(documentField)
-            .set({ archived: true, updatedAt: new Date() })
-            .where(inArray(documentField.id, archived))
-        }
-        if (deleted.length > 0) {
-          await tx.delete(documentField).where(inArray(documentField.id, deleted))
-        }
-      }
-
-      const toRow = (f: (typeof input.fields)[number]) => ({
-        label: f.label,
-        fieldKey: f.fieldKey,
-        fieldType: f.fieldType,
-        required: f.required,
-        options: f.fieldType === "select" ? (f.options ?? []) : null,
-        helpText: f.helpText || null,
-        sortOrder: f.sortOrder,
-      })
-
-      const updates = input.fields.filter((f) => f.id !== undefined)
-      for (const f of updates) {
-        await tx
-          .update(documentField)
-          .set({ ...toRow(f), updatedAt: new Date() })
-          .where(and(eq(documentField.id, f.id!), eq(documentField.documentTypeId, typeId)))
-      }
-
-      const inserts = input.fields.filter((f) => f.id === undefined)
-      if (inserts.length > 0) {
-        await tx
-          .insert(documentField)
-          .values(inserts.map((f) => ({ ...toRow(f), documentTypeId: typeId })))
-      }
-
-      await createAuditLog(
-        {
-          actorId: me.id,
-          actorName: me.name,
-          actorRole: me.role,
-          action: "DOCUMENT_FIELDS_UPDATED",
-          entityType: "document_type",
-          entityId: typeId,
-          details: { updated: updates.length, created: inserts.length, archived, deleted },
-        },
-        tx
-      )
-    })
-
-    revalidatePath("/admin/demarches")
-    revalidatePath(`/admin/demarches/${input.documentTypeId}/champs`)
-    revalidatePath("/dashboard/nouvelle-demande")
-    return undefined
-  })
-}
+// Le questionnaire d'une démarche (étapes, blocs, champs) : voir app/actions/questionnaire.ts.

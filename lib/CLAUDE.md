@@ -12,7 +12,12 @@ Chargé quand on touche à `lib/`. Base de données : [`lib/db/CLAUDE.md`](db/CL
 | `actions.ts` | `runAction()` + `ActionError` : format `{ ok, data } \| { ok: false, error }` |
 | `queries.ts` / `admin-queries.ts` | Lectures (server-only) de l'espace client / du back-office |
 | `roles.ts` | RBAC `admin \| agent \| client`, `hasPermission` / `isStaff` / `isAdmin` |
-| `status.ts` | Statuts, transitions (`STAFF_STATUS_TRANSITIONS`, `canStaffTransition`), types de champs, `formatPrice` |
+| `status.ts` | Statuts, transitions (`STAFF_STATUS_TRANSITIONS`, `canStaffTransition`), types et phases de champs (`FIELD_TYPES`, `fieldTypeHasOptions`, `FIELD_PHASES`), `formatPrice` |
+| `form-logic.ts` | **Pur, partagé client/serveur** : conditions `visibleIf`, découpage en étapes (`buildLayout`), résolution de la visibilité (`resolveForm`), règles des blocs répétables |
+| `request-schema.ts` | **Pur, partagé** : normalisation des valeurs (téléphone +229, montant, date…), `validateAnswers` (brouillon / soumission, par étape), `displayFieldValue` |
+| `request-answers.ts` | Pur : réponses ↔ lignes `request_value` ↔ arguments des actions |
+| `questionnaire-rules.ts` | Pur : schéma Zod du questionnaire édité par l'admin et contrôles de cohérence (`checkQuestionnaire`) |
+| `questionnaire.ts` | `loadFormDefinition` (server-only) : étapes, blocs et champs d'une démarche |
 | `fedapay.ts` | `createFedaPayTransaction` (HTTP hors transaction SQL), `startRequestPayment`, `syncPaymentWithFedaPay`, `processPaymentSuccess` (idempotent) |
 | `invoices.ts` | `issueInvoiceForPayment` (dans la transaction du paiement, idempotent), `issueMissingInvoices` (rattrapage du cron quotidien) |
 | `invoice-format.ts` / `invoice-pdf.ts` | Numérotation, extraction de la TVA ; PDF du reçu (pdf-lib) |
@@ -42,6 +47,7 @@ Les helpers serveur portent `import "server-only"`. Erreur serveur non gérée :
 - **Reçus** (décision D2) : chaque paiement approuvé reçoit un reçu dans la **même transaction** que `processPaymentSuccess` (unicité sur `paymentId`, numéro `LDB-AAAA-NNNNNN` tiré de `invoice_counter` sans trou ni doublon, année à l'heure de Porto-Novo). Les montants encaissés sont TTC ; la TVA (`INVOICE_VAT_RATE`, 0 tant que l'assujettissement n'est pas confirmé) en est extraite. Client et émetteur sont figés dans le reçu (pièce comptable, conservée 10 ans même après anonymisation du compte). Colonnes e-MECeF (`mecefCode`, `mecefQrCode`, `mecefSignedAt`) prêtes, non utilisées.
 - **Abonnement** : 30 jours par paiement, renouvellement manuel cumulatif, résiliation = `canceledAt` (fin à l'échéance). Un abonnement actif débloque les modèles `isFree = false`.
 - **Montants** : entiers en XOF, affichés avec `formatPrice`.
+- **Questionnaire** (plan B) : étapes, blocs répétables, conditions `visibleIf` (sur un champ placé **avant**, jamais un fichier ; profondeur 3, 10 règles). Un champ masqué compte comme vide et sa valeur est **ignorée et non enregistrée** par le serveur. Client et serveur utilisent les mêmes fonctions (`form-logic`, `request-schema`) : ne pas dupliquer une règle de validation dans un composant. Téléphone stocké `+229XXXXXXXXXX` (10 chiffres). La sauvegarde automatique (`saveDraftStepAction`) ne touche qu'aux brouillons et n'exige pas les champs obligatoires ; la soumission revalide tout.
 - **Rétention** : voir [`app/api/CLAUDE.md`](../app/api/CLAUDE.md) (crons).
 - Évolutions prévues et décisions D1–D9 : `docs/PLAN_EXECUTION_LEGALSTART.md`.
 

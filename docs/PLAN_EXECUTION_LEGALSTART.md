@@ -218,6 +218,8 @@ Reste à faire avant de cocher ✅ :
 
 ## Lot B — Moteur de questionnaire
 
+> 🚧 Réalisé sur `dev`, PR à ouvrir (détails en fin de lot).
+
 **Objectif** : des questionnaires en plusieurs étapes, avec conditions et blocs répétables, capables de décrire une création de société (N associés, gérant associé ou non, apports en numéraire ou en nature…).
 
 ### B1. Modèle de données
@@ -249,6 +251,30 @@ Reste à faire avant de cocher ✅ :
 **Tests** : unitaires exhaustifs sur `form-logic` et `request-schema` ; intégration (valeur d'un champ masqué ignorée, groupe sous le minimum refusé, `itemIndex` hors limites refusé, champ d'une autre démarche refusé) ; E2E création de SARL à 2 associés.
 
 **Migration des données** : les démarches existantes reçoivent une étape par défaut ; aucune demande existante n'est modifiée.
+
+**Réalisation (10/12/2026)**
+
+Fichiers principaux : `lib/db/schema.ts` + `drizzle/0004_questionnaire_engine.sql` (contraintes `NOT VALID` + migration des données) et `drizzle/0005_validate_questionnaire_constraints.sql` ; `lib/form-logic.ts`, `lib/request-schema.ts`, `lib/request-answers.ts`, `lib/questionnaire-rules.ts` (purs, partagés client/serveur) ; `lib/questionnaire.ts` (`loadFormDefinition`, server-only) ; `app/actions/requests.ts` (réécrit), `app/actions/questionnaire.ts` (`adminSaveQuestionnaire`) ; `components/request-wizard/`, `components/questionnaire-editor/`, `components/request-answers-view.tsx`, `components/ui/checkbox.tsx` ; pages `dashboard/nouvelle-demande`, `dashboard/demandes/[id]` (+ `modifier`), `admin/demandes/[id]`, `admin/demarches/[id]/champs`, `services/[slug]` ; `lib/db/seed.ts` (questionnaire SARL de démonstration). Supprimés : `components/request-form.tsx`, `components/demarche-fields-editor.tsx` (remplacés par l'assistant et l'éditeur).
+
+Écarts et précisions par rapport au plan :
+- Types de champs : `text`, `textarea`, `email`, `phone`, `date`, `number`, `amount`, `select`, `radio`, `multiselect`, `checkbox`, `file`. Valeurs stockées en texte : case cochée `"true"`, choix multiples en tableau JSON, téléphone normalisé `+229XXXXXXXXXX`, montant entier XOF.
+- `visibleIf` aussi sur les **groupes**. Limites : profondeur 3, 10 règles ; une condition ne porte que sur un champ **placé avant** (jamais un fichier), et sur un champ de groupe seulement depuis le même groupe (évaluée élément par élément). Évaluation en un passage dans l'ordre d'affichage : un champ masqué compte comme vide, le masquage se propage.
+- Réponses côté serveur : valeurs des champs/groupes masqués **ignorées et supprimées** ; `itemIndex` contrôlé (0 à `maxItems - 1`, nombre d'éléments déclaré par `groupCounts`) ; champ archivé ou d'une autre démarche refusé ; `submitRequest` revalide tout dans sa transaction (le questionnaire a pu changer depuis le brouillon).
+- Étape virtuelle « Informations » pour les champs sans étape ; la migration crée une vraie étape « Informations » par démarche ayant des champs et passe les champs fichier en phase `documents`. Aucune demande existante modifiée.
+- Sauvegarde automatique (`saveDraftStepAction`) : brouillons seulement, formats contrôlés mais champs obligatoires non exigés, sans `request_event` ni revalidation. Crée le brouillon au premier changement d'étape ; l'URL reçoit `?brouillon=<publicId>` (un rechargement redirige vers `/dashboard/demandes/[id]/modifier`). Reprise à `request.lastStepId` (sans clé étrangère : une étape supprimée ramène au début). « Infos requises » rouvre sur le récapitulatif, sans sauvegarde automatique.
+- Éditeur : glisser-déposer des étapes (et flèches pour le clavier), champs repliables, clé générée depuis le libellé tant qu'elle n'est pas modifiée, conditions guidées (les conditions imbriquées saisies autrement restent affichées en lecture seule), onglet « Aperçu client » (l'assistant en mode aperçu, rien n'est enregistré). Enregistrement différentiel en une transaction (démarche verrouillée) : étape/groupe/champ retiré **archivé** s'il est référencé par une réponse, sinon supprimé ; journal `DOCUMENT_FIELDS_UPDATED`.
+- `phase` (`questionnaire` | `documents`) enregistrée et éditable mais pas encore exploitée par l'assistant : elle servira au lot C (D1).
+
+Tests :
+- Unitaires : `form-logic` (14), `request-schema` (14), `questionnaire-rules` (5) — conditions, propagation du masquage, groupes, normalisation, messages d'erreur, contrôles de l'éditeur.
+- Intégration (`tests/integration/questionnaire.test.ts`, 13 cas) : valeur masquée ignorée, groupe sous le minimum / au-delà du maximum, `itemIndex` hors limites, champ d'une autre démarche ou archivé, format de téléphone, propriété des fichiers, sauvegarde automatique (brouillon seulement), revalidation à la soumission, enregistrement du questionnaire (création, mise à jour, archivage, erreurs). `tests/integration/actions.test.ts` adapté.
+- E2E (`tests/e2e/questionnaire.spec.ts`) : SARL à 2 associés (apport en nature conditionnel, erreur de téléphone, reprise du brouillon, gérant non associé, récapitulatif, paiement simulé, détail). Non lancé en local (navigateurs Playwright absents) ; parcours vérifié à la main sur une base locale (client, paiement simulé, détail client et back-office, éditeur et aperçu).
+
+Reste à faire avant de cocher ✅ :
+- [ ] Appliquer les migrations `0004` puis `0005` (`pnpm db:migrate`).
+- [ ] Ouvrir la PR et obtenir une CI verte (dont l'E2E).
+- [ ] Revoir les questionnaires des démarches réelles dans l'éditeur (étapes, conditions).
+- [ ] Lot C : exploiter `phase` (questionnaire sans compte, pièces après paiement).
 
 ---
 
@@ -390,7 +416,7 @@ Chaque sous-lot n'est fusionné que si :
 | A1 Livrables | 🚧 réalisé sur `dev` (`542d66f`) : migration à appliquer, PR et E2E du dépôt réel à faire | — | 2026-12-09 |
 | A2 Factures | 🚧 réalisé sur `dev` : migration à appliquer, `COMPANY_*` à renseigner, PR et E2E à faire ; e-MECeF en attente de D2 | — | 2026-12-09 |
 | A3 Messagerie, WhatsApp | 🚧 réalisé sur `dev` : migration à appliquer, numéro WhatsApp à fournir (D8), PR et E2E à faire | — | 2026-12-09 |
-| B Moteur de questionnaire | ⏳ | — | — |
+| B Moteur de questionnaire | 🚧 réalisé sur `dev` : migrations 0004/0005 à appliquer, PR et E2E à faire ; `phase` exploitée au lot C | — | 2026-12-10 |
 | C Parcours sans compte | ⏳ | — | — |
 | D Formules et frais | ⏳ | — | — |
 | E1 Génération d'actes | ⏳ | — | — |

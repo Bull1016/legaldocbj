@@ -172,9 +172,10 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 |---|---|---|
 | `user`, `session`, `account`, `verification`, `twoFactor` | Better Auth (+ colonne `role` ajoutée sur `user`) | Oui |
 | `document_type` | Démarche du catalogue (nom, slug, prix XOF, actif) | Oui |
-| `document_field` | Champs dynamiques d'une démarche (type, requis, options) | Oui |
+| `document_field` | Champs dynamiques d'une démarche (type, requis, options ; étape, groupe, condition `visibleIf`, phase, aide à la saisie depuis le plan B) | Oui |
+| `document_step`, `document_field_group` | Étapes du questionnaire et blocs répétables (« Associé 1, 2… ») d'une démarche (ajout 10/12/2026, plan B) | Oui |
 | `request` | Demande d'un client (référence, statut, `paymentStatus`, assignation, `legalHold`) | Oui (`paymentStatus` jamais mis à jour hors webhook, jamais affiché) |
-| `request_value` | Valeurs saisies / fichiers d'une demande | Oui |
+| `request_value` | Valeurs saisies / fichiers d'une demande (`itemIndex` pour les blocs répétables, plan B) | Oui |
 | `request_event` | Historique d'une demande | Oui |
 | `request_deliverable` | Documents finaux livrés au client (ajout 09/12/2026, plan A1) | Oui |
 | `request_message`, `request_message_notification` | Messagerie client ↔ personnel par demande, et dernier e-mail envoyé par destinataire (ajout 09/12/2026, plan A3) | Oui (pièces jointes non utilisées) |
@@ -211,7 +212,7 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 
 ### 5.2 Démarche client
 1. Le client choisit une démarche (`/dashboard/nouvelle-demande`).
-2. Le formulaire dynamique (`components/request-form.tsx`) téléverse chaque fichier via la server action `uploadFile`, puis appelle `createRequest` en brouillon ou en soumission.
+2. L'assistant en étapes (`components/request-wizard/`, plan B) valide chaque étape avec la logique partagée (`lib/form-logic.ts`, `lib/request-schema.ts`), sauvegarde le brouillon à chaque changement d'étape (`saveDraftStepAction`), téléverse les fichiers via `/api/uploads`, puis appelle `createRequest` / `updateRequest` depuis le récapitulatif ; le serveur revalide tout et ignore les champs masqués.
 3. Les agents traitent la demande dans `/admin/demandes/[id]` (assignation, statut, message).
 4. Le client consulte l'historique et télécharge ses pièces via `/api/documents/[id]`.
 

@@ -22,9 +22,11 @@ Chargé quand on touche au schéma, aux requêtes ou au seed. Fichiers : `index.
 
 ## Modèle
 
-- Démarche (`document_type`) → champs dynamiques (`document_field`) ; réponses dans `request_value`, historique dans `request_event`.
-- `document_field.options` : `jsonb` (`string[]`), seulement pour le type `select`.
-- **Ne jamais supprimer un `document_field` utilisé par des demandes** : l'archiver (`archived = true`). Les formulaires ne lisent que les champs non archivés.
+- Démarche (`document_type`) → étapes (`document_step`) → blocs répétables (`document_field_group`, `minItems`/`maxItems` ≤ 50) → champs (`document_field`, `stepId`/`groupId` nullables, `visibleIf` jsonb, `phase`) ; réponses dans `request_value`, historique dans `request_event`.
+- `request_value.itemIndex` : rang de l'élément pour un champ de bloc, `null` sinon ; unicité `(requestId, fieldId, itemIndex)` en `NULLS NOT DISTINCT`. `request.lastStepId` (sans clé étrangère) : étape où reprendre un brouillon.
+- `document_field.options` : `jsonb` (`string[]`), seulement pour `select`, `radio`, `multiselect` (`fieldTypeHasOptions`).
+- Un champ sans étape tombe dans l'étape virtuelle « Informations » (`DEFAULT_STEP_KEY`).
+- **Ne jamais supprimer un `document_field` utilisé par des demandes** : l'archiver (`archived = true`). Même règle pour étapes et blocs retirés encore référencés. Les formulaires ne lisent que les éléments non archivés ; charger une démarche avec `loadFormDefinition` (`lib/questionnaire.ts`).
 - Catégories : table `category` avec un `domain` (`CATEGORY_DOMAINS`, `lib/categories.ts`). Les contenus stockent `categoryId` **et** une copie texte `category`.
 - Articles : suppression = archivage (`archivedAt`) ; toute lecture ou écriture filtre `archivedAt IS NULL`.
 - Reçus : `invoice` (un par paiement approuvé, `paymentId` unique, suppression en cascade avec le paiement) et `invoice_counter` (`year`, `last`), incrémenté par `INSERT … ON CONFLICT DO UPDATE` dans la transaction du paiement. Ne jamais modifier un reçu émis ni réutiliser un numéro.

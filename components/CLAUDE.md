@@ -16,6 +16,12 @@ Chargé quand on touche aux composants. `components/ui` = composants shadcn **Ba
 - Appeler les server actions et lire leur résultat `{ ok, data } | { ok: false, error }`.
 - Articles : Markdown uniquement, jamais de HTML brut. Rendu `markdown.tsx`, saisie WYSIWYG `markdown-editor.tsx` (produit du Markdown).
 
+## Composants métier notables
+
+- `request-wizard/` : assistant de demande en étapes (création, brouillon, « Infos requises », aperçu admin avec `preview`). Validation via `lib/request-schema.ts`, jamais de règle propre.
+- `questionnaire-editor/` : éditeur admin des étapes, blocs, champs et conditions (`ConditionEditor`), avec aperçu client.
+- `request-answers-view.tsx` : réponses d'une demande par étape, blocs en tableau (client et back-office).
+
 ## Pièges
 
 - `shadcn` est en devDependencies (CLI) mais `app/globals.css` importe `shadcn/tailwind.css` : ne pas le retirer.
