@@ -1,19 +1,20 @@
 "use server"
 
-import { and, eq, inArray, ne } from "drizzle-orm"
+import { and, eq, isNull, ne } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
-import { documentField, documentType, request, requestEvent, requestValue, user } from "@/lib/db/schema"
+import { documentOffer, documentType, request, requestDeliverable, requestEvent, user } from "@/lib/db/schema"
 import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
 import { resolveCategory } from "@/lib/category-store"
-import { notifyRequestStatusChanged } from "@/lib/notifications"
+import { notifyDeliverableAvailable, notifyRequestStatusChanged } from "@/lib/notifications"
 import { requireAdmin, requireStaff } from "@/lib/authz"
+import { canStaffAccessRequest, canStaffAssign } from "@/lib/request-access"
 import { publicIdSchema } from "@/lib/public-id"
 import { ROLES, isStaff } from "@/lib/roles"
-import { FIELD_TYPE_VALUES, REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
+import { REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
 
 // Chaque action : contrôle du rôle → validation Zod → écriture transactionnelle
 // → journal d'audit → revalidation. Les lectures sont dans lib/admin-queries.ts.
@@ -28,24 +29,51 @@ const updateStatusSchema = z.object({
   id: publicIdSchema,
   status: z.enum(REQUEST_STATUSES as [RequestStatus, ...RequestStatus[]], { error: "Statut inconnu" }),
   message: z.string().trim().max(2000, "Message trop long (2000 caractères maximum)").optional(),
+  // « Terminée sans document » : seule façon de clore une demande sans livrable, motif obligatoire.
+  withoutDocument: z.boolean().optional(),
 })
 
 export async function adminUpdateRequestStatus(
   id: string,
   status: string,
-  message: string
+  message: string,
+  options: { withoutDocument?: boolean } = {}
 ): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireStaff()
-    const input = updateStatusSchema.parse({ id, status, message })
+    const input = updateStatusSchema.parse({ id, status, message, withoutDocument: options?.withoutDocument })
 
     const notification = await db.transaction(async (tx) => {
-      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1)
-      if (!req) throw new ActionError("Demande introuvable")
+      // Verrou : sérialise avec le retrait d'un document final (archiveDeliverableAction).
+      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1).for("update")
+      if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Demande introuvable")
       if (!canStaffTransition(req.status, input.status)) {
         throw new ActionError(
           `Transition impossible : ${STATUS_LABELS[req.status as RequestStatus] ?? req.status} → ${STATUS_LABELS[input.status]}`
         )
+      }
+
+      // Une demande ne se termine qu'avec au moins un document final, sauf clôture
+      // explicite « sans document » motivée.
+      let deliverableLabels: string[] = []
+      let withoutDocument = false
+      if (input.status === "completed") {
+        const deliverables = await tx
+          .select({ label: requestDeliverable.label })
+          .from(requestDeliverable)
+          .where(and(eq(requestDeliverable.requestId, req.id), isNull(requestDeliverable.archivedAt)))
+        deliverableLabels = deliverables.map((d) => d.label)
+        if (deliverableLabels.length === 0) {
+          if (!input.withoutDocument) {
+            throw new ActionError(
+              "Déposez au moins un document final avant de terminer la demande, ou choisissez « Terminée sans document » avec un motif"
+            )
+          }
+          if (!input.message || input.message.length < 5) {
+            throw new ActionError("Indiquez le motif de la clôture sans document")
+          }
+          withoutDocument = true
+        }
       }
 
       // Mise à jour conditionnelle : échoue si quelqu'un a changé le statut entre-temps.
@@ -61,7 +89,9 @@ export async function adminUpdateRequestStatus(
         actorId: me.id,
         actorName: me.name,
         type: input.status,
-        message: input.message || `Changement de statut : ${STATUS_LABELS[input.status]}`,
+        message: withoutDocument
+          ? `Terminée sans document : ${input.message}`
+          : input.message || `Changement de statut : ${STATUS_LABELS[input.status]}`,
       })
 
       await createAuditLog(
@@ -72,7 +102,12 @@ export async function adminUpdateRequestStatus(
           action: "REQUEST_STATUS_CHANGED",
           entityType: "request",
           entityId: req.id,
-          details: { reference: req.reference, from: req.status, to: input.status },
+          details: {
+            reference: req.reference,
+            from: req.status,
+            to: input.status,
+            ...(input.status === "completed" ? { deliverables: deliverableLabels.length, withoutDocument } : {}),
+          },
         },
         tx
       )
@@ -83,11 +118,21 @@ export async function adminUpdateRequestStatus(
         .innerJoin(documentType, eq(documentType.id, req.documentTypeId))
         .where(eq(user.id, req.userId))
         .limit(1)
-      return client ? { ...client, reference: req.reference } : null
+      return client ? { ...client, reference: req.reference, deliverableLabels } : null
     })
 
     // E-mail après le commit : un échec d'envoi n'annule pas le changement de statut.
-    if (notification) {
+    if (notification && notification.deliverableLabels.length > 0) {
+      await notifyDeliverableAvailable({
+        to: notification.email,
+        name: notification.name,
+        requestPublicId: input.id,
+        reference: notification.reference,
+        documentTypeName: notification.documentTypeName,
+        labels: notification.deliverableLabels,
+        message: input.message,
+      })
+    } else if (notification) {
       await notifyRequestStatusChanged({
         to: notification.email,
         name: notification.name,
@@ -118,9 +163,12 @@ export async function adminAssignRequest(id: string, assignedToId: string | null
     const input = assignSchema.parse({ id, assignedToId })
 
     await db.transaction(async (tx) => {
-      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1)
-      if (!req) throw new ActionError("Demande introuvable")
+      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1).for("update")
+      if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Demande introuvable")
       if (req.assignedTo === input.assignedToId) return
+      if (!canStaffAssign(me, input.assignedToId)) {
+        throw new ActionError("Un agent ne peut prendre une demande que pour lui-même ou la remettre dans la file")
+      }
 
       let assigneeName = "Non assigné"
       if (input.assignedToId) {
@@ -245,6 +293,11 @@ const documentTypeSchema = z.object({
 
 type DocumentTypeInput = z.input<typeof documentTypeSchema>
 
+// Modification : le prix ne se change plus ici mais dans les formules (lot D) ; la colonne
+// `price` n'est plus que le prix d'appel recalculé par `adminSaveOffers`.
+const documentTypeUpdateSchema = documentTypeSchema.omit({ price: true })
+type DocumentTypeUpdateInput = z.input<typeof documentTypeUpdateSchema>
+
 export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Promise<ActionResult<{ id: string }>> {
   return runAction(async () => {
     const me = await requireAdmin()
@@ -273,6 +326,12 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
         })
         .returning({ id: documentType.id, publicId: documentType.publicId })
 
+      // Première formule « Standard » au prix saisi (honoraires), à détailler ensuite dans
+      // « Formules et tarifs ».
+      await tx
+        .insert(documentOffer)
+        .values({ documentTypeId: row.id, key: "standard", name: "Standard", price: input.price, highlight: true })
+
       await createAuditLog(
         {
           actorId: me.id,
@@ -295,11 +354,11 @@ export async function adminCreateDocumentType(rawInput: DocumentTypeInput): Prom
   })
 }
 
-export async function adminUpdateDocumentType(id: string, rawInput: DocumentTypeInput): Promise<ActionResult> {
+export async function adminUpdateDocumentType(id: string, rawInput: DocumentTypeUpdateInput): Promise<ActionResult> {
   return runAction(async () => {
     const me = await requireAdmin()
     const publicId = publicIdSchema.parse(id)
-    const input = documentTypeSchema.parse(rawInput)
+    const input = documentTypeUpdateSchema.parse(rawInput)
 
     const previousSlug = await db.transaction(async (tx) => {
       const [current] = await tx.select().from(documentType).where(eq(documentType.publicId, publicId)).limit(1)
@@ -322,7 +381,6 @@ export async function adminUpdateDocumentType(id: string, rawInput: DocumentType
           description: input.description || null,
           category: category?.name ?? null,
           categoryId: category?.id ?? null,
-          price: input.price,
           active: input.active,
           updatedAt: new Date(),
         })
@@ -337,8 +395,8 @@ export async function adminUpdateDocumentType(id: string, rawInput: DocumentType
           entityType: "document_type",
           entityId: typeId,
           details: {
-            before: { slug: current.slug, price: current.price, active: current.active, name: current.name },
-            after: { slug: input.slug, price: input.price, active: input.active, name: input.name },
+            before: { slug: current.slug, active: current.active, name: current.name },
+            after: { slug: input.slug, active: input.active, name: input.name },
           },
         },
         tx
@@ -400,149 +458,4 @@ export async function adminSetDocumentTypeActive(id: string, active: boolean): P
   })
 }
 
-// ---------------------------------------------------------------------------
-// Champs d'une démarche
-// ---------------------------------------------------------------------------
-
-const fieldSchema = z
-  .object({
-    id: idSchema.optional(),
-    label: z.string().trim().min(1, "Chaque champ doit avoir un libellé").max(200, "Libellé trop long"),
-    fieldKey: z
-      .string()
-      .trim()
-      .regex(/^[a-zA-Z0-9_-]{1,64}$/, "Clé technique invalide (lettres, chiffres, tirets, underscores ; 64 max)"),
-    fieldType: z.enum(FIELD_TYPE_VALUES, { error: "Type de champ inconnu" }),
-    required: z.boolean(),
-    options: z.array(z.string().trim().min(1).max(100, "Option trop longue")).max(50, "50 options maximum").optional(),
-    helpText: z.string().trim().max(500, "Texte d'aide trop long").optional(),
-    sortOrder: z.number().int().min(0).max(1000),
-  })
-  .superRefine((field, ctx) => {
-    if (field.fieldType === "select" && (!field.options || field.options.length === 0)) {
-      ctx.addIssue({ code: "custom", message: `La liste « ${field.label} » doit avoir au moins une option` })
-    }
-  })
-
-const saveFieldsSchema = z
-  .object({
-    documentTypeId: publicIdSchema,
-    fields: z.array(fieldSchema).max(100, "100 champs maximum"),
-  })
-  .superRefine(({ fields }, ctx) => {
-    const keys = new Set<string>()
-    const ids = new Set<number>()
-    for (const f of fields) {
-      if (keys.has(f.fieldKey)) ctx.addIssue({ code: "custom", message: `La clé "${f.fieldKey}" est utilisée deux fois` })
-      keys.add(f.fieldKey)
-      if (f.id !== undefined) {
-        if (ids.has(f.id)) ctx.addIssue({ code: "custom", message: "Champ en double" })
-        ids.add(f.id)
-      }
-    }
-  })
-
-export type SaveFieldInput = z.input<typeof fieldSchema>
-
-/**
- * Mise à jour différentielle : les champs existants gardent leur identifiant
- * (les demandes déjà déposées gardent leurs libellés), les nouveaux sont créés,
- * les champs retirés sont supprimés s'ils n'ont jamais servi, archivés sinon.
- */
-export async function adminSaveDocumentFields(
-  documentTypeId: string,
-  fields: SaveFieldInput[]
-): Promise<ActionResult> {
-  return runAction(async () => {
-    const me = await requireAdmin()
-    const input = saveFieldsSchema.parse({ documentTypeId, fields })
-
-    await db.transaction(async (tx) => {
-      const [docType] = await tx
-        .select({ id: documentType.id })
-        .from(documentType)
-        .where(eq(documentType.publicId, input.documentTypeId))
-        .limit(1)
-      if (!docType) throw new ActionError("Démarche introuvable")
-      const typeId = docType.id
-
-      const existing = await tx
-        .select({ id: documentField.id, fieldKey: documentField.fieldKey })
-        .from(documentField)
-        .where(and(eq(documentField.documentTypeId, typeId), eq(documentField.archived, false)))
-      const existingIds = new Set(existing.map((f) => f.id))
-
-      for (const f of input.fields) {
-        if (f.id !== undefined && !existingIds.has(f.id)) throw new ActionError("Champ inconnu pour cette démarche")
-      }
-
-      const keptIds = new Set(input.fields.flatMap((f) => (f.id !== undefined ? [f.id] : [])))
-      const removedIds = existing.filter((f) => !keptIds.has(f.id)).map((f) => f.id)
-
-      let archived: number[] = []
-      let deleted: number[] = []
-      if (removedIds.length > 0) {
-        const used = await tx
-          .selectDistinct({ fieldId: requestValue.fieldId })
-          .from(requestValue)
-          .where(inArray(requestValue.fieldId, removedIds))
-        const usedIds = new Set(used.map((u) => u.fieldId))
-        archived = removedIds.filter((id) => usedIds.has(id))
-        deleted = removedIds.filter((id) => !usedIds.has(id))
-
-        if (archived.length > 0) {
-          await tx
-            .update(documentField)
-            .set({ archived: true, updatedAt: new Date() })
-            .where(inArray(documentField.id, archived))
-        }
-        if (deleted.length > 0) {
-          await tx.delete(documentField).where(inArray(documentField.id, deleted))
-        }
-      }
-
-      const toRow = (f: (typeof input.fields)[number]) => ({
-        label: f.label,
-        fieldKey: f.fieldKey,
-        fieldType: f.fieldType,
-        required: f.required,
-        options: f.fieldType === "select" ? (f.options ?? []) : null,
-        helpText: f.helpText || null,
-        sortOrder: f.sortOrder,
-      })
-
-      const updates = input.fields.filter((f) => f.id !== undefined)
-      for (const f of updates) {
-        await tx
-          .update(documentField)
-          .set({ ...toRow(f), updatedAt: new Date() })
-          .where(and(eq(documentField.id, f.id!), eq(documentField.documentTypeId, typeId)))
-      }
-
-      const inserts = input.fields.filter((f) => f.id === undefined)
-      if (inserts.length > 0) {
-        await tx
-          .insert(documentField)
-          .values(inserts.map((f) => ({ ...toRow(f), documentTypeId: typeId })))
-      }
-
-      await createAuditLog(
-        {
-          actorId: me.id,
-          actorName: me.name,
-          actorRole: me.role,
-          action: "DOCUMENT_FIELDS_UPDATED",
-          entityType: "document_type",
-          entityId: typeId,
-          details: { updated: updates.length, created: inserts.length, archived, deleted },
-        },
-        tx
-      )
-    })
-
-    revalidatePath("/admin/demarches")
-    revalidatePath(`/admin/demarches/${input.documentTypeId}/champs`)
-    revalidatePath("/dashboard/nouvelle-demande")
-    return undefined
-  })
-}
+// Le questionnaire d'une démarche (étapes, blocs, champs) : voir app/actions/questionnaire.ts.

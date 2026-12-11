@@ -12,16 +12,17 @@ import { NextResponse } from "next/server"
 import { alertOps } from "@/lib/alerts"
 import { logger } from "@/lib/logger"
 import { createAuditLog } from "@/lib/audit"
+import { anonymizeUser } from "@/lib/account-deletion"
 import { db } from "@/lib/db"
 import {
-  account,
   payment,
   request,
+  requestAct,
+  requestDeliverable,
+  requestMessage,
   requestValue,
   session,
-  twoFactor,
   user,
-  verification,
 } from "@/lib/db/schema"
 
 const BATCH_SIZE = 500
@@ -69,6 +70,52 @@ async function run(incomingRequest: Request) {
     await db.delete(requestValue).where(inArray(requestValue.id, removableValueIds))
   }
 
+  // Documents finaux (livrables), archivés compris : même règle que les pièces du client.
+  const expiredDeliverables = await db
+    .select({ id: requestDeliverable.id, fileUrl: requestDeliverable.fileUrl })
+    .from(requestDeliverable)
+    .innerJoin(request, eq(request.id, requestDeliverable.requestId))
+    .where(and(
+      lte(request.updatedAt, documentCutoff),
+      inArray(request.status, ["completed", "rejected"]),
+      eq(request.legalHold, false)
+    ))
+    .limit(BATCH_SIZE)
+
+  const removableDeliverableIds: number[] = []
+  for (const deliverable of expiredDeliverables) {
+    try {
+      await del(deliverable.fileUrl)
+      removableDeliverableIds.push(deliverable.id)
+    } catch (error) {
+      logger.error("Suppression d'un document final arrivé à échéance impossible", { requestDeliverableId: deliverable.id, error })
+    }
+  }
+  if (removableDeliverableIds.length > 0) {
+    await db.delete(requestDeliverable).where(inArray(requestDeliverable.id, removableDeliverableIds))
+  }
+
+  // Messages des demandes clôturées depuis 5 ans : même règle que les pièces (pas de blob en V1).
+  const expiredMessageRequests = db
+    .select({ id: request.id })
+    .from(request)
+    .where(and(
+      lte(request.updatedAt, documentCutoff),
+      inArray(request.status, ["completed", "rejected"]),
+      eq(request.legalHold, false)
+    ))
+  const deletedMessages = await db
+    .delete(requestMessage)
+    .where(inArray(requestMessage.requestId, expiredMessageRequests))
+    .returning({ id: requestMessage.id })
+
+  // Actes générés (lot E1, texte en base, sans blob) : même règle. Les actes publiés
+  // existent aussi comme documents finaux, purgés ci-dessus.
+  const deletedActs = await db
+    .delete(requestAct)
+    .where(inArray(requestAct.requestId, expiredMessageRequests))
+    .returning({ id: requestAct.id })
+
   const inactiveUsers = await db
     .selectDistinct({ id: user.id, email: user.email })
     .from(user)
@@ -84,24 +131,8 @@ async function run(incomingRequest: Request) {
     .limit(BATCH_SIZE)
 
   for (const inactiveUser of inactiveUsers) {
-    await db.transaction(async (tx) => {
-      await tx.delete(account).where(eq(account.userId, inactiveUser.id))
-      await tx.delete(session).where(eq(session.userId, inactiveUser.id))
-      await tx.delete(twoFactor).where(eq(twoFactor.userId, inactiveUser.id))
-      await tx.delete(verification).where(eq(verification.identifier, inactiveUser.email))
-      await tx
-        .update(user)
-        .set({
-          name: "Compte anonymisé",
-          email: `anonymized-${crypto.randomUUID()}@invalid.local`,
-          image: null,
-          role: "client",
-          twoFactorEnabled: false,
-          twoFactorSecret: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(user.id, inactiveUser.id))
-    })
+    // Même anonymisation que la suppression du compte à la demande (lib/account-deletion.ts).
+    await db.transaction((tx) => anonymizeUser(tx, inactiveUser))
   }
 
   const expiredPayments = await db
@@ -122,6 +153,9 @@ async function run(incomingRequest: Request) {
     entityType: "retention_job",
     details: {
       requestValuesDeleted: removableValueIds.length,
+      deliverablesDeleted: removableDeliverableIds.length,
+      messagesDeleted: deletedMessages.length,
+      actsDeleted: deletedActs.length,
       accountsAnonymized: inactiveUsers.length,
       paymentsDeleted: expiredPayments.length,
     },
@@ -129,6 +163,9 @@ async function run(incomingRequest: Request) {
 
   return NextResponse.json({
     requestValuesDeleted: removableValueIds.length,
+    deliverablesDeleted: removableDeliverableIds.length,
+    messagesDeleted: deletedMessages.length,
+    actsDeleted: deletedActs.length,
     accountsAnonymized: inactiveUsers.length,
     paymentsDeleted: expiredPayments.length,
   })

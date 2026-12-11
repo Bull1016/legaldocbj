@@ -5,7 +5,7 @@ Chargé quand on touche aux composants. `components/ui` = composants shadcn **Ba
 ## Règles
 
 - Composants Base UI : utiliser la prop **`render`**, **jamais `asChild`** (Radix, bloqué par ESLint).
-  Exemple : `<Button nativeButton={false} render={<Link href="/x" />}>Texte</Button>`, ou `<Link className={buttonVariants()}>`.
+  Lien en forme de bouton : **`<Link href="/x" className={buttonVariants({ variant, size })}>`**, jamais `<Button nativeButton={false} render={<Link />}>` (Base UI lui donne le rôle `button` : annoncé comme bouton, introuvable par `getByRole("link")`).
 - Ne jamais passer un composant (fonction, ex. icône lucide) d'un Server Component à un Client Component : passer l'élément rendu (`icon: <Users className="h-4 w-4" />`).
 - `Select` : passer `items` (valeur → libellé) pour que `SelectValue` affiche le libellé.
 - Utiliser les composants de `components/ui` (ex. `Select`) plutôt que des éléments natifs restylés.
@@ -15,6 +15,15 @@ Chargé quand on touche aux composants. `components/ui` = composants shadcn **Ba
 - Boutons d'envoi des formulaires client : désactivés tant que `useHydrated()` (`lib/use-hydrated.ts`) est faux, sinon soumission HTML native et saisie perdue.
 - Appeler les server actions et lire leur résultat `{ ok, data } | { ok: false, error }`.
 - Articles : Markdown uniquement, jamais de HTML brut. Rendu `markdown.tsx`, saisie WYSIWYG `markdown-editor.tsx` (produit du Markdown).
+
+## Composants métier notables
+
+- `request-wizard/` : assistant de demande en étapes (création, brouillon, « Infos requises », aperçu admin avec `preview`, dépôt des pièces avec `mode="documents"`, prop `phase`). Validation via `lib/request-schema.ts`, jamais de règle propre. `guest-request-flow.tsx` : parcours sans compte (état dans `localStorage`, lu seulement après hydratation ; connexion / inscription dans le parcours via `submitOverride`).
+- Lot D : `request-wizard/offer-picker.tsx` (écran « Formule », premier écran de l'assistant s'il y a un choix ; prop `pricing` de l'assistant), `pricing-breakdown.tsx` (détail honoraires / options / frais légaux), `offers-editor.tsx` (back-office « Formules et tarifs »). Calculs via `lib/pricing.ts`, jamais dans le composant.
+- Lot E1 : `act-templates-editor.tsx` (back-office « Modèles d'actes » d'une démarche : correspondance marqueur → champ, marqueurs à compléter), `request-acts-admin.tsx` (bloc « Actes à générer » d'une demande : génération, relecture, publication). Rendu et contrôles via `lib/act-template.ts`.
+- Lot F : `service-content-editor.tsx` (back-office « Page de la démarche » : promesse, inclus, étapes, FAQ, SEO avec aperçu), `trust-content-editor.tsx` (« Témoignages & équipe »), `json-ld.tsx` (données structurées échappées), `service-card.tsx` (affiche promesse et délai).
+- `questionnaire-editor/` : éditeur admin des étapes, blocs, champs et conditions (`ConditionEditor`), avec aperçu client.
+- `request-answers-view.tsx` : réponses d'une demande par étape, blocs en tableau (client et back-office).
 
 ## Pièges
 

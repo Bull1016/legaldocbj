@@ -4,7 +4,8 @@ import { db } from "@/lib/db"
 import { auditLog, documentField, request, requestValue } from "@/lib/db/schema"
 // vi.mock est remonté avant ces imports par Vitest.
 import { createRequest, submitRequest } from "@/app/actions/requests"
-import { adminSaveDocumentFields, adminUpdateRequestStatus, adminUpdateUserRole } from "@/app/actions/admin"
+import { adminUpdateRequestStatus, adminUpdateUserRole } from "@/app/actions/admin"
+import { adminSaveQuestionnaire } from "@/app/actions/questionnaire"
 import { addField, createDocumentType, createRequest as insertRequest, createUser, resetDatabase, type TestUser } from "./helpers"
 
 /** UUID valide qui ne correspond à aucune ligne. */
@@ -73,7 +74,7 @@ describe("createRequest", () => {
     expect(result).toEqual({ ok: false, error: "Champ inconnu pour cette démarche" })
   })
 
-  it("refuse une pièce jointe qui n'appartient pas à l'utilisateur", async () => {
+  it("ignore une pièce jointe à la création : les pièces sont déposées après le paiement (D1)", async () => {
     session.current = await createUser("client")
     const type = await createDocumentType(0)
     const file = await addField(type.id, { fieldType: "file", required: false })
@@ -82,7 +83,8 @@ describe("createRequest", () => {
       values: [{ fieldId: file.id, fileUrl: "https://x.private.blob.vercel-storage.com/requests/autre/x.pdf" }],
       submit: false,
     })
-    expect(result).toEqual({ ok: false, error: "Pièce jointe non autorisée" })
+    expect(result.ok).toBe(true)
+    expect(await db.select().from(requestValue)).toHaveLength(0)
   })
 
   it("refuse une option de liste non proposée", async () => {
@@ -98,7 +100,7 @@ describe("createRequest", () => {
     const type = await createDocumentType(0)
     await addField(type.id, { label: "Nom complet" })
     const result = await createRequest({ documentTypeId: type.publicId, values: [], submit: true })
-    expect(result).toEqual({ ok: false, error: 'Le champ "Nom complet" est obligatoire' })
+    expect(result).toEqual({ ok: false, error: "Le champ « Nom complet » est obligatoire" })
   })
 
   it("soumet directement une démarche gratuite, garde en brouillon une payante", async () => {
@@ -135,7 +137,8 @@ describe("back-office", () => {
 
     expect((await adminUpdateRequestStatus(req.publicId, "completed", "")).ok).toBe(false)
     expect((await adminUpdateRequestStatus(req.publicId, "in_review", "")).ok).toBe(true)
-    expect((await adminUpdateRequestStatus(req.publicId, "completed", "Terminé")).ok).toBe(true)
+    // Sans document final, « Terminée » exige la clôture explicite « sans document » (voir deliverables.test.ts).
+    expect((await adminUpdateRequestStatus(req.publicId, "completed", "Remis au guichet", { withoutDocument: true })).ok).toBe(true)
     expect((await adminUpdateRequestStatus(req.publicId, "in_review", "")).ok).toBe(false)
   })
 
@@ -148,9 +151,10 @@ describe("back-office", () => {
     const req = await insertRequest(client.id, type.id)
     await db.insert(requestValue).values({ requestId: req.id, fieldId: used.id, fieldKey: "used", value: "x" })
 
-    const result = await adminSaveDocumentFields(type.publicId, [
-      { label: "Nouveau", fieldKey: "nouveau", fieldType: "text", required: false, sortOrder: 3 },
-    ])
+    const result = await adminSaveQuestionnaire(type.publicId, {
+      steps: [{ ref: "s", title: "Informations" }],
+      fields: [{ stepRef: "s", label: "Nouveau", fieldKey: "nouveau", fieldType: "text", required: false, sortOrder: 3 }],
+    })
     expect(result.ok).toBe(true)
     const fields = await db.select().from(documentField).where(eq(documentField.documentTypeId, type.id))
     expect(fields.find((f) => f.id === used.id)?.archived).toBe(true)

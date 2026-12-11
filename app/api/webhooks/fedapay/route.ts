@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { markPaymentFailed, processPaymentSuccess } from "@/lib/fedapay"
+import { markPaymentFailed, PaymentAmountMismatchError, processPaymentSuccess } from "@/lib/fedapay"
 import { db } from "@/lib/db"
 import { payment } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
@@ -64,12 +64,25 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "Incohérence du montant ou de la devise" }, { status: 400 })
         }
 
-        await processPaymentSuccess({
-          reference,
-          transactionId,
-          mode,
-          amount: providerAmount,
-        })
+        try {
+          await processPaymentSuccess({
+            reference,
+            transactionId,
+            mode,
+            amount: providerAmount,
+          })
+        } catch (error) {
+          if (!(error instanceof PaymentAmountMismatchError)) throw error
+          // Encaissé, mais pas le total figé de la demande (sélection modifiée depuis le
+          // lien de paiement) : rien n'est validé, à régulariser à la main (remboursement).
+          await alertOps("fedapay-total-demande-incoherent", "Paiement FedaPay différent du total figé de la demande", {
+            reference,
+            transactionId,
+            paye: error.paidAmount,
+            attendu: error.expectedAmount,
+          })
+          return NextResponse.json({ error: "Montant différent du total de la demande" }, { status: 400 })
+        }
         logger.info("Paiement validé par webhook", { reference, transactionId, amount: providerAmount })
       }
     }

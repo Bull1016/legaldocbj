@@ -10,8 +10,10 @@ import { Menu } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useSession } from "@/lib/auth-client"
 import { UserMenu } from "@/components/user-menu"
+import { WhatsAppButton } from "@/components/whatsapp-button"
 
 const NAV_LINKS = [
+  { href: "/services", label: "Démarches" },
   { href: "/quiz-forme-juridique", label: "Créer mon entreprise" },
   { href: "/modeles-juridiques", label: "Modèles d'actes" },
   { href: "/conseil-juridique", label: "Conseil Juridique" },
@@ -43,7 +45,7 @@ export function SiteHeader() {
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden items-center gap-5 text-sm text-muted-foreground lg:flex" aria-label="Navigation principale">
+        <nav className="hidden items-center gap-5 whitespace-nowrap text-sm text-muted-foreground xl:flex" aria-label="Navigation principale">
           {NAV_LINKS.map((link) => (
             <Link
               key={link.href}
@@ -60,6 +62,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <WhatsAppButton variant="ghost" className="hidden md:inline-flex" />
           <Link
             href="/dashboard/entreprise"
             className={cn(buttonVariants({ size: "sm" }), "hidden sm:inline-flex font-semibold")}
@@ -85,7 +88,7 @@ export function SiteHeader() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="lg:hidden"
+                  className="xl:hidden"
                   aria-label="Ouvrir le menu"
                 >
                   <Menu className="h-5 w-5" />
@@ -123,6 +126,7 @@ export function SiteHeader() {
                 >
                   Mon espace entreprise
                 </Link>
+                <WhatsAppButton label="Écrire sur WhatsApp" showHours className="mt-2" />
               </nav>
             </SheetContent>
           </Sheet>

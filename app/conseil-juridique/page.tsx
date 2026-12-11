@@ -1,10 +1,11 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import Link from "next/link"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { SiteHeader } from "@/components/site-header"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -27,6 +28,8 @@ export default function ConseilJuridiquePage() {
   const [submitted, setSubmitted] = useState(false)
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState("")
+  const [quotaReached, setQuotaReached] = useState(false)
+  const hydrated = useHydrated()
   const [formData, setFormData] = useState({
     subject: "",
     category: "Droit des Sociétés / OHADA",
@@ -38,6 +41,7 @@ export default function ConseilJuridiquePage() {
     if (!formData.subject.trim() || !formData.description.trim()) return
     setLoading(true)
     setErrorMsg("")
+    setQuotaReached(false)
 
     try {
       const res = await createLegalAdviceAction(formData)
@@ -46,6 +50,7 @@ export default function ConseilJuridiquePage() {
         return
       }
       if (!res.success) {
+        setQuotaReached(res.code === "quota_reached")
         setErrorMsg(res.error)
         return
       }
@@ -151,14 +156,27 @@ export default function ConseilJuridiquePage() {
                     </div>
 
                     {errorMsg && (
-                      <p className="text-xs text-destructive font-medium">{errorMsg}</p>
+                      <p className="text-xs text-destructive font-medium">
+                        {errorMsg}
+                        {quotaReached && (
+                          <>
+                            {" "}
+                            <Link href="/abonnements" className="underline underline-offset-2">
+                              Voir les abonnements
+                            </Link>
+                          </>
+                        )}
+                      </p>
                     )}
                   </CardContent>
                   <CardFooter className="bg-muted/40 border-t p-4 rounded-b-xl flex justify-between">
                     <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      Tarif consultation : <strong className="text-foreground">15 000 FCFA</strong>
+                      Incluse dans les{" "}
+                      <Link href="/abonnements" className="font-medium text-foreground underline underline-offset-2">
+                        abonnements
+                      </Link>
                     </span>
-                    <Button type="submit" disabled={loading} className="font-semibold gap-2">
+                    <Button type="submit" disabled={loading || !hydrated} className="font-semibold gap-2">
                       {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Envoyer ma demande
                     </Button>
                   </CardFooter>
@@ -172,9 +190,9 @@ export default function ConseilJuridiquePage() {
                   Votre demande a bien été enregistrée dans votre compte. Nos juristes l&apos;examineront dans les meilleurs délais.
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-3">
-                  <Button nativeButton={false} render={<Link href="/dashboard/conseils" />}>
+                  <Link href="/dashboard/conseils" className={buttonVariants()}>
                     Suivre mes questions
-                  </Button>
+                  </Link>
                   <Button onClick={() => setSubmitted(false)} variant="outline">
                     Poser une autre question
                   </Button>

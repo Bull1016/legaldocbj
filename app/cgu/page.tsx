@@ -1,4 +1,11 @@
+import type { Metadata } from "next"
 import { SiteHeader } from "@/components/site-header"
+
+export const metadata: Metadata = {
+  title: "Conditions générales d'utilisation",
+  description: "Conditions générales d'utilisation de la plateforme LegalDoc BJ.",
+  alternates: { canonical: "/cgu" },
+}
 
 export default function CGUPage() {
   return (

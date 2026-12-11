@@ -2,8 +2,8 @@
 
 import { useState } from "react"
 import { SiteHeader } from "@/components/site-header"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Label } from "@/components/ui/label"
 import { CheckCircle2, ArrowRight, RotateCcw, Building2, HelpCircle } from "lucide-react"
@@ -202,13 +202,9 @@ export default function QuizFormeJuridiquePage() {
               </div>
             </CardContent>
             <CardFooter className="p-6 bg-muted/40 border-t flex flex-col gap-3 rounded-b-xl">
-              <Button
-                nativeButton={false}
-                render={<Link href={`/dashboard/nouvelle-demande?forme=${result.forme}`} />}
-                className="w-full py-6 text-base font-bold rounded-xl"
-              >
+              <Link href={`/services/creation-entreprise/commencer?forme=${encodeURIComponent(result.forme)}`} className={buttonVariants({ className: "w-full py-6 text-base font-bold rounded-xl" })}>
                 Lancer la création de mon entreprise
-              </Button>
+              </Link>
               <Button variant="ghost" onClick={handleReset} className="text-xs text-muted-foreground flex items-center justify-center gap-1">
                 <RotateCcw className="w-3.5 h-3.5" /> Recommencer le test
               </Button>
