@@ -19,6 +19,17 @@ test("démarche payante de bout en bout", async ({ page }) => {
   await expect(page.getByText("Payée", { exact: true })).toBeVisible()
   await expect(page.getByText("Paiement reçu, demande soumise")).toBeVisible()
   const requestUrl = new URL(page.url()).pathname
+
+  // Reçu émis au paiement, téléchargeable en PDF et listé dans « Mes reçus ».
+  const receiptLink = page.getByRole("link", { name: /Reçu LDB-\d{4}-\d{6}/ })
+  await expect(receiptLink).toBeVisible()
+  const receiptHref = await receiptLink.getAttribute("href")
+  const receipt = await page.request.get(receiptHref!)
+  expect(receipt.status()).toBe(200)
+  expect(receipt.headers()["content-type"]).toBe("application/pdf")
+  await page.goto("/dashboard/abonnement")
+  await expect(page.getByRole("heading", { name: "Mes reçus" })).toBeVisible()
+  await expect(page.getByRole("link", { name: /PDF du reçu LDB-/ })).toBeVisible()
   const requestId = requestUrl.split("/").pop()
 
   await signOut(page)

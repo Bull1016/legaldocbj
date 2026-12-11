@@ -66,7 +66,7 @@ export default function AbonnementsSolutionsPage() {
           </div>
           <h1 className="text-3xl font-extrabold text-foreground">Externalisez votre Secrétariat Juridique</h1>
           <p className="text-muted-foreground mt-2 text-sm">
-            Un juriste dédié et une plateforme complète en abonnement mensuel pour assurer la conformité juridique et fiscale permanente de votre entreprise.
+            Nos juristes et une plateforme complète en abonnement mensuel pour assurer la conformité juridique et fiscale permanente de votre entreprise.
           </p>
         </div>
 
@@ -74,20 +74,20 @@ export default function AbonnementsSolutionsPage() {
           <p className="text-center text-sm text-destructive mb-6 font-medium">{errorMsg}</p>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div className="mx-auto grid max-w-xl grid-cols-1 gap-8 pt-3 lg:max-w-none lg:grid-cols-3">
           {DISPLAY_PLANS.map((p) => {
             const IconComp = p.icon
             return (
               <Card
                 key={p.id}
-                className={`flex flex-col justify-between transition-all relative border ${
+                className={`relative flex flex-col justify-between overflow-visible border transition-all ${
                   p.highlight
                     ? "border-primary shadow-lg ring-2 ring-primary bg-card"
                     : "border-border bg-card shadow-sm"
                 }`}
               >
                 {p.highlight && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-primary text-primary-foreground text-[11px] font-bold px-3 py-0.5 rounded-full uppercase tracking-wider">
+                  <div className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full bg-primary px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary-foreground shadow-sm">
                     Recommandé
                   </div>
                 )}

@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -46,6 +47,8 @@ type Obligation = {
 function useRun() {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
+  // Boutons inactifs tant que React n'a pas hydraté la page (pas d'envoi HTML natif).
+  const hydrated = useHydrated()
   async function run(action: () => Promise<ActionResult<unknown>>, success: string, after?: () => void) {
     setBusy(true)
     try {
@@ -63,7 +66,7 @@ function useRun() {
       setBusy(false)
     }
   }
-  return { busy, run }
+  return { busy: busy || !hydrated, run }
 }
 
 function SimpleSelect({

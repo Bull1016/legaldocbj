@@ -1,6 +1,6 @@
 "use server"
 
-import { and, count, eq, gte, ne } from "drizzle-orm"
+import { and, count, eq, gte, ne, sql } from "drizzle-orm"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 import { db } from "@/lib/db"
@@ -15,6 +15,8 @@ import { notifyLegalAdviceAnswered } from "@/lib/notifications"
 import { isStaff } from "@/lib/roles"
 import { publicIdSchema } from "@/lib/public-id"
 import { user as userTable } from "@/lib/db/schema"
+import { getConsultationQuota, getEntitlements } from "@/lib/entitlements"
+import { planName } from "@/lib/plans"
 
 const MAX_REQUESTS_PER_DAY = 5
 
@@ -57,20 +59,40 @@ export async function createLegalAdviceAction(rawInput: unknown) {
     }
   }
 
-  const [created] = await db
-    .insert(legalAdvice)
-    .values({
-      userId: user.id,
-      subject: parsed.data.subject,
-      category: parsed.data.category,
-      description: parsed.data.description,
-      status: "pending",
-    })
-    .returning({ publicId: legalAdvice.publicId })
+  // Quota de consultations de l'abonnement (lot G, D5), contrôlé sous verrou : deux envois
+  // simultanés ne peuvent pas dépasser le quota.
+  const outcome = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`legal-advice:${user.id}`}))`)
+    const entitlements = await getEntitlements(user.id, { executor: tx })
+    const quota = await getConsultationQuota(user.id, { executor: tx, entitlements })
+    if (quota.remaining !== null && quota.remaining <= 0) {
+      return {
+        success: false as const,
+        code: "quota_reached" as const,
+        error: !entitlements.subscription
+          ? "Les consultations juridiques sont réservées aux abonnés. Choisissez une offre pour poser votre question."
+          : `Vous avez utilisé la consultation incluse dans votre abonnement pour cette période. Prochaine consultation disponible le ${quota.period!.end.toLocaleDateString("fr-FR", { timeZone: "Africa/Porto-Novo" })}, ou passez au ${planName("pro")} (consultations illimitées).`,
+      }
+    }
+
+    const [created] = await tx
+      .insert(legalAdvice)
+      .values({
+        userId: user.id,
+        subject: parsed.data.subject,
+        category: parsed.data.category,
+        description: parsed.data.description,
+        status: "pending",
+      })
+      .returning({ publicId: legalAdvice.publicId })
+    return { success: true as const, id: created.publicId }
+  })
+  if (!outcome.success) return outcome
 
   revalidatePath("/dashboard/conseils")
   revalidatePath("/admin/conseils")
-  return { success: true as const, id: created.publicId }
+  revalidatePath("/dashboard/abonnement")
+  return { success: true as const, id: outcome.id }
 }
 
 const idSchema = publicIdSchema

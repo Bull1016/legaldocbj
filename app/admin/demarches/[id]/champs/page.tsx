@@ -4,8 +4,9 @@ import { getAdminPageUser } from "@/lib/authz"
 import { db } from "@/lib/db"
 import { documentType } from "@/lib/db/schema"
 import { eq } from "drizzle-orm"
-import { adminGetDocumentFields } from "@/lib/admin-queries"
-import { DemarcheFieldsEditor } from "@/components/demarche-fields-editor"
+import { loadFormDefinition } from "@/lib/questionnaire"
+import { getPricingCatalog } from "@/lib/offers"
+import { QuestionnaireEditor } from "@/components/questionnaire-editor/questionnaire-editor"
 
 export const dynamic = "force-dynamic"
 
@@ -28,14 +29,14 @@ export default async function DemarcheFieldsPage({
 
   if (!docType) notFound()
 
-  // Load fields
-  const fields = await adminGetDocumentFields(docType.id)
+  const [definition, pricing] = await Promise.all([loadFormDefinition(docType.id), getPricingCatalog(docType.id)])
 
   return (
-    <DemarcheFieldsEditor
+    <QuestionnaireEditor
       documentTypeId={docType.publicId}
       documentTypeName={docType.name}
-      initialFields={fields}
+      definition={definition}
+      pricing={pricing}
     />
   )
 }

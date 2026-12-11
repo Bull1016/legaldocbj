@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { canStaffTransition, formatPrice, isRequestStatus, REQUEST_STATUSES } from "@/lib/status"
 import { hasPermission, isAdmin, isStaff } from "@/lib/roles"
+import { canStaffAccessRequest, canStaffAssign, seesAllRequests } from "@/lib/request-access"
 import { addDays, getPlan, PLANS } from "@/lib/plans"
 import { escapeHtml } from "@/lib/html"
 
@@ -60,5 +61,30 @@ describe("offres et montants", () => {
 describe("escapeHtml", () => {
   it("neutralise les caractères HTML", () => {
     expect(escapeHtml(`<img src=x onerror="a">'&`)).toBe("&lt;img src=x onerror=&quot;a&quot;&gt;&#39;&amp;")
+  })
+})
+
+describe("accès des agents aux demandes (D9)", () => {
+  const admin = { id: "a", role: "admin" }
+  const agent = { id: "g", role: "agent" }
+  const client = { id: "c", role: "client" }
+
+  it("admin : tout ; agent : ses demandes et la file non assignée", () => {
+    expect(seesAllRequests(admin)).toBe(true)
+    expect(seesAllRequests(agent)).toBe(false)
+    expect(canStaffAccessRequest(admin, { assignedTo: "autre" })).toBe(true)
+    expect(canStaffAccessRequest(agent, { assignedTo: null })).toBe(true)
+    expect(canStaffAccessRequest(agent, { assignedTo: "g" })).toBe(true)
+    expect(canStaffAccessRequest(agent, { assignedTo: "autre" })).toBe(false)
+    expect(canStaffAccessRequest(client, { assignedTo: null })).toBe(false)
+  })
+
+  it("un agent n'assigne qu'à lui-même ou à la file", () => {
+    expect(canStaffAssign(agent, "g")).toBe(true)
+    expect(canStaffAssign(agent, null)).toBe(true)
+    expect(canStaffAssign(agent, "autre")).toBe(false)
+    expect(canStaffAssign(admin, "autre")).toBe(true)
+    expect(hasPermission("agent", "requests.view.all")).toBe(false)
+    expect(hasPermission("agent", "requests.view.assigned")).toBe(true)
   })
 })

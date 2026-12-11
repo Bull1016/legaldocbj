@@ -4,9 +4,25 @@ export interface EmailOptions {
   to: string
   subject: string
   html: string
+  /** En-têtes supplémentaires (ex. List-Unsubscribe). */
+  headers?: Record<string, string>
 }
 
-export async function sendEmail({ to, subject, html }: EmailOptions) {
+// Extrait « name : message » de la réponse d'erreur JSON de Resend (tronqué).
+export function describeResendError(body: string): string {
+  let reason = body
+  try {
+    const parsed = JSON.parse(body) as { name?: unknown; message?: unknown }
+    if (typeof parsed.message === "string") {
+      reason = typeof parsed.name === "string" ? `${parsed.name} : ${parsed.message}` : parsed.message
+    }
+  } catch {
+    // Corps non JSON : on garde le texte brut.
+  }
+  return reason.slice(0, 300)
+}
+
+export async function sendEmail({ to, subject, html, headers }: EmailOptions) {
   const resendApiKey = process.env.RESEND_API_KEY
 
   if (resendApiKey) {
@@ -25,6 +41,7 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
           to: [to],
           subject,
           html,
+          ...(headers ? { headers } : {}),
         }),
         signal: controller.signal,
       })
@@ -32,7 +49,13 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
 
       if (!response.ok) {
         const errText = await response.text()
-        logger.error("Resend a refusé l'e-mail", { status: response.status, subject })
+        // Motif renvoyé par Resend (domaine non vérifié, mode test limité au
+        // propriétaire du compte, clé invalide…) : indispensable pour diagnostiquer.
+        logger.error("Resend a refusé l'e-mail", {
+          status: response.status,
+          subject,
+          reason: describeResendError(errText),
+        })
         return { success: false, error: errText }
       } else {
         if (process.env.NODE_ENV === "development") {

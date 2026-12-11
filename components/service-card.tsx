@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { FileText, ArrowRight } from "lucide-react"
+import { FileText, ArrowRight, Clock } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { formatPrice } from "@/lib/status"
 
@@ -10,6 +10,8 @@ type Service = {
   description: string | null
   category: string | null
   price: number
+  tagline?: string | null
+  delayLabel?: string | null
 }
 
 export function ServiceCard({ service, href }: { service: Service; href: string }) {
@@ -28,12 +30,23 @@ export function ServiceCard({ service, href }: { service: Service; href: string 
         </div>
         <div className="flex-1">
           <h3 className="font-serif text-lg font-semibold text-balance">{service.name}</h3>
-          {service.description && (
-            <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{service.description}</p>
+          {(service.tagline || service.description) && (
+            <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
+              {service.tagline || service.description}
+            </p>
+          )}
+          {service.delayLabel && (
+            <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {service.delayLabel}
+            </p>
           )}
         </div>
         <div className="flex items-center justify-between border-t border-border pt-4">
-          <span className="text-sm font-semibold">{formatPrice(service.price)}</span>
+          <span className="text-sm font-semibold">
+            {/* Prix d'appel : formule la moins chère, frais légaux compris (lot D). */}
+            <span className="font-normal text-muted-foreground">Dès </span>
+            {formatPrice(service.price)}
+          </span>
           <span className="inline-flex items-center gap-1 text-sm font-medium text-primary">
             Commencer
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />

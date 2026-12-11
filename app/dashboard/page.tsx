@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import Link from "next/link"
-import { LayoutDashboard, FilePlus2, FolderOpen, Plus, Inbox } from "lucide-react"
+import { LayoutDashboard, FolderOpen, Plus, Inbox } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"

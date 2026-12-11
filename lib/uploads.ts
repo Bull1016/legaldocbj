@@ -17,6 +17,22 @@ export function isAllowedUploadType(contentType: string): contentType is Allowed
   return Object.hasOwn(ALLOWED_UPLOAD_TYPES, contentType)
 }
 
+export const DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+/** Documents finaux déposés par le personnel : pièces client + Word (.docx, archive ZIP). */
+export const DELIVERABLE_UPLOAD_TYPES = {
+  ...ALLOWED_UPLOAD_TYPES,
+  [DOCX_CONTENT_TYPE]: { extension: ".docx", magic: [[0x50, 0x4b, 0x03, 0x04]] }, // PK\x03\x04
+} as const satisfies Record<string, { extension: string; magic: number[][] }>
+
+export type DeliverableUploadType = keyof typeof DELIVERABLE_UPLOAD_TYPES
+
+export function isDeliverableUploadType(contentType: string): contentType is DeliverableUploadType {
+  return Object.hasOwn(DELIVERABLE_UPLOAD_TYPES, contentType)
+}
+
+type UploadTypeTable = Record<string, { extension: string; magic: readonly (readonly number[])[] }>
+
 /** Préfixe obligatoire des blobs d'un utilisateur. */
 export function userUploadPrefix(userId: string) {
   return `requests/${userId}/`
@@ -40,21 +56,54 @@ export function getOwnedBlobPathname(fileUrl: string, userId: string): string | 
   return pathname
 }
 
+/** Préfixe des documents finaux d'une demande (identifiée par son UUID public). */
+export function deliverableUploadPrefix(requestPublicId: string) {
+  return `deliverables/${requestPublicId}/`
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** UUID de la demande visé par un chemin `deliverables/{uuid}/…`, ou null. */
+export function parseDeliverablePathname(pathname: string): string | null {
+  if (pathname.includes("..")) return null
+  const match = /^deliverables\/([^/]+)\/[^/]+$/.exec(pathname)
+  return match && UUID_RE.test(match[1]) ? match[1].toLowerCase() : null
+}
+
+/**
+ * Vérifie qu'une URL de blob envoyée par le personnel désigne bien un document
+ * final de cette demande dans notre store, et renvoie son chemin.
+ */
+export function getDeliverableBlobPathname(fileUrl: string, requestPublicId: string): string | null {
+  let url: URL
+  try {
+    url = new URL(fileUrl)
+  } catch {
+    return null
+  }
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".blob.vercel-storage.com")) return null
+  if (url.search || url.hash) return null
+  const pathname = decodeURIComponent(url.pathname.replace(/^\/+/, ""))
+  if (parseDeliverablePathname(pathname) !== requestPublicId.toLowerCase()) return null
+  return pathname
+}
+
 function startsWith(bytes: Uint8Array, signature: readonly number[]) {
   return signature.length <= bytes.length && signature.every((byte, i) => bytes[i] === byte)
 }
 
 /** Lit les premiers octets du blob et vérifie qu'ils correspondent à un type autorisé. */
-export async function verifyUploadedBlob(
+export async function verifyUploadedBlob<T extends UploadTypeTable = typeof ALLOWED_UPLOAD_TYPES>(
   fileUrl: string,
-): Promise<{ ok: true; contentType: AllowedUploadType } | { ok: false; error: string }> {
+  allowedTypes: T = ALLOWED_UPLOAD_TYPES as unknown as T,
+): Promise<{ ok: true; contentType: keyof T & string; size: number } | { ok: false; error: string }> {
   const result = await get(fileUrl, { access: "private", useCache: false })
   if (!result || result.statusCode !== 200 || !result.stream) {
     return { ok: false, error: "Pièce jointe introuvable" }
   }
 
   const { contentType, size } = result.blob
-  if (!isAllowedUploadType(contentType)) {
+  if (!Object.hasOwn(allowedTypes, contentType)) {
     await result.stream.cancel()
     return { ok: false, error: "Type de fichier non autorisé" }
   }
@@ -79,8 +128,8 @@ export async function verifyUploadedBlob(
   }
 
   const bytes = header.subarray(0, read)
-  const matches = ALLOWED_UPLOAD_TYPES[contentType].magic.some((sig) => startsWith(bytes, sig))
+  const matches = allowedTypes[contentType].magic.some((sig) => startsWith(bytes, sig))
   if (!matches) return { ok: false, error: "Le contenu du fichier ne correspond pas à son type" }
 
-  return { ok: true, contentType }
+  return { ok: true, contentType, size }
 }

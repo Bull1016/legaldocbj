@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
@@ -27,6 +28,7 @@ function Shell({ title, description, children }: { title: string; description: s
 }
 
 export function ForgotPasswordForm() {
+  const hydrated = useHydrated()
   const [email, setEmail] = useState("")
   const [loading, setLoading] = useState(false)
   const [sent, setSent] = useState(false)
@@ -64,7 +66,7 @@ export function ForgotPasswordForm() {
           <Label htmlFor="email">Adresse e-mail</Label>
           <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" />
         </div>
-        <Button type="submit" disabled={loading} className="w-full">
+        <Button type="submit" disabled={!hydrated || loading} className="w-full">
           {loading ? "Envoi…" : "Envoyer le lien"}
         </Button>
         <Link href="/sign-in" className="text-center text-sm text-muted-foreground underline underline-offset-2">
@@ -76,6 +78,7 @@ export function ForgotPasswordForm() {
 }
 
 export function ResetPasswordForm() {
+  const hydrated = useHydrated()
   const router = useRouter()
   const searchParams = useSearchParams()
   const token = searchParams.get("token")
@@ -143,7 +146,7 @@ export function ResetPasswordForm() {
             autoComplete="new-password"
           />
         </div>
-        <Button type="submit" disabled={loading} className="w-full">
+        <Button type="submit" disabled={!hydrated || loading} className="w-full">
           {loading ? "Enregistrement…" : "Enregistrer"}
         </Button>
       </form>

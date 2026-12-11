@@ -1,0 +1,57 @@
+import Link from "next/link"
+import { notFound, redirect } from "next/navigation"
+import { ArrowLeft } from "lucide-react"
+import { Card } from "@/components/ui/card"
+import { DashboardShell } from "@/components/dashboard-shell"
+import { clientNav } from "@/components/client-nav"
+import { RequestWizard } from "@/components/request-wizard/request-wizard"
+import { getMyRequestDetail } from "@/lib/queries"
+import { getSessionUser } from "@/lib/session"
+import { loadFormDefinition } from "@/lib/questionnaire"
+import { answersFromStoredValues } from "@/lib/request-answers"
+import { parsePublicId } from "@/lib/public-id"
+
+/** Dépôt des pièces justificatives après le paiement (statut « Pièces attendues », D1). */
+export default async function RequestDocumentsPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const publicId = parsePublicId(id) ?? notFound()
+  const user = await getSessionUser()
+  if (!user) redirect(`/sign-in?next=/dashboard/demandes/${publicId}/pieces`)
+
+  const detail = await getMyRequestDetail(publicId)
+  if (!detail) notFound()
+  const { request: req, documentType, values } = detail
+  if (req.status !== "awaiting_documents") redirect(`/dashboard/demandes/${req.publicId}`)
+
+  const definition = await loadFormDefinition(req.documentTypeId)
+  const { answers, fileNames } = answersFromStoredValues(definition, values)
+
+  return (
+    <DashboardShell user={user} nav={clientNav} title="Pièces justificatives">
+      <Link
+        href={`/dashboard/demandes/${req.publicId}`}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Retour à la demande
+      </Link>
+      <h2 className="mt-4 font-serif text-2xl font-semibold">{documentType?.name}</h2>
+      <p className="text-sm text-muted-foreground">
+        Référence {req.reference} · Formats acceptés : PDF, JPEG ou PNG, 10 Mo au plus par fichier.
+      </p>
+      <Card className="mt-6 max-w-3xl p-6">
+        <RequestWizard
+          userId={user.id}
+          documentTypeId={documentType?.publicId ?? ""}
+          requestId={req.publicId}
+          definition={definition}
+          initialAnswers={answers}
+          initialFileNames={fileNames}
+          phase="documents"
+          mode="documents"
+          autosave={false}
+          needsPayment={false}
+        />
+      </Card>
+    </DashboardShell>
+  )
+}

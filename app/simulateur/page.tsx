@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Calculator, CheckCircle, ArrowRight, Info } from "lucide-react"
+import { Calculator, ArrowRight, Info } from "lucide-react"
 import Link from "next/link"
 
 function finiteNonNegative(value: string) {
@@ -71,7 +71,7 @@ export default function SimulateurPage() {
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-muted-foreground">Forme juridique</Label>
                 <Select value={legalForm} onValueChange={(value) => value && setLegalForm(value)}>
-                  <SelectTrigger className="bg-card">
+                  <SelectTrigger className="w-full bg-card">
                     <SelectValue placeholder="Forme juridique" />
                   </SelectTrigger>
                   <SelectContent>
@@ -157,7 +157,7 @@ export default function SimulateurPage() {
             <div className="p-6 bg-muted/40 border-t rounded-b-xl">
               <Button
                 render={
-                  <Link href="/dashboard/nouvelle-demande">
+                  <Link href={`/services/creation-entreprise/commencer?forme=${encodeURIComponent(legalForm)}`}>
                     Créer mon entreprise <ArrowRight className="w-4 h-4" />
                   </Link>
                 }

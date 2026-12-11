@@ -1,12 +1,20 @@
 import "server-only"
 
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm"
+import { listRequestMessages } from "@/lib/messages"
 import { db } from "@/lib/db"
-import { auditLog, documentField, documentType, legalAdvice, legalTemplate, request, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
+import { auditLog, documentField, documentType, documentTypeTemplate, invoice, legalAdvice, legalTemplate, request, requestAct, requestDeliverable, requestEvent, requestValue, resourceArticle, user } from "@/lib/db/schema"
 import { alias } from "drizzle-orm/pg-core"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import type { CategoryDomain } from "@/lib/categories"
 import { listCategories } from "@/lib/category-store"
+import { getActiveSubscription, prioritySql } from "@/lib/entitlements"
+import { canStaffAccessRequest, canStaffAssign, staffRequestScope } from "@/lib/request-access"
+import { planEntitlements, planName } from "@/lib/plans"
+
+/** Demandes encore à traiter : la priorité des abonnés n'ordonne que celles-ci (lot G). */
+const OPEN_REQUEST_STATUSES = ["awaiting_documents", "submitted", "in_review", "need_info"] as const
+const OPEN_ADVICE_STATUSES = ["pending", "assigned"] as const
 
 // Lectures du back-office. Ce ne sont pas des server actions : elles sont appelées
 // depuis des Server Components et revérifient malgré tout le rôle.
@@ -14,10 +22,11 @@ import { listCategories } from "@/lib/category-store"
 export const PAGE_SIZE = 50
 
 export async function adminGetStats() {
-  await requireStaff()
+  const me = await requireStaff()
 
+  // Agent : ses demandes et la file « non assignées » (D9).
   const [byStatus, [totalUsers], [totalTypes]] = await Promise.all([
-    db.select({ status: request.status, value: count() }).from(request).groupBy(request.status),
+    db.select({ status: request.status, value: count() }).from(request).where(staffRequestScope(me)).groupBy(request.status),
     db.select({ value: count() }).from(user),
     db.select({ value: count() }).from(documentType),
   ])
@@ -29,6 +38,7 @@ export async function adminGetStats() {
       submitted: countOf("submitted"),
       inReview: countOf("in_review"),
       needInfo: countOf("need_info"),
+      awaitingDocuments: countOf("awaiting_documents"),
       completed: countOf("completed"),
     },
     users: { total: totalUsers?.value ?? 0 },
@@ -37,7 +47,7 @@ export async function adminGetStats() {
 }
 
 export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limit?: number; offset?: number } = {}) {
-  await requireStaff()
+  const me = await requireStaff()
 
   return db
     .select({
@@ -51,29 +61,36 @@ export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limi
       clientName: user.name,
       clientEmail: user.email,
       assignedToId: request.assignedTo,
+      // Client abonné à une offre prioritaire (abonnement actif, non échu).
+      priority: prioritySql(request.userId),
+      // Dernier reçu émis pour la demande (UUID public), s'il y en a un.
+      invoiceId: sql<string | null>`(select ${invoice.publicId} from ${invoice} where ${invoice.requestId} = ${request.id} order by ${invoice.issuedAt} desc limit 1)`,
     })
     .from(request)
     .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
     .leftJoin(user, eq(request.userId, user.id))
-    .orderBy(desc(request.createdAt))
+    .where(staffRequestScope(me))
+    // File triée par offre : demandes à traiter des clients prioritaires d'abord.
+    .orderBy(desc(sql`(${prioritySql(request.userId)} and ${inArray(request.status, [...OPEN_REQUEST_STATUSES])})`), desc(request.createdAt))
     .limit(limit)
     .offset(offset)
 }
 
 export async function adminCountRequests() {
-  await requireStaff()
-  const [row] = await db.select({ value: count() }).from(request)
+  const me = await requireStaff()
+  const [row] = await db.select({ value: count() }).from(request).where(staffRequestScope(me))
   return row?.value ?? 0
 }
 
 export async function adminGetRequestDetail(publicId: string) {
-  await requireStaff()
+  const me = await requireStaff()
 
   const [req] = await db.select().from(request).where(eq(request.publicId, publicId)).limit(1)
-  if (!req) return null
+  // Demande assignée à un autre agent : introuvable pour celui-ci (D9).
+  if (!req || !canStaffAccessRequest(me, req)) return null
   const id = req.id
 
-  const [[docType], [client], values, events, assignees] = await Promise.all([
+  const [[docType], [client], values, events, assignees, deliverables, invoices, messages] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db
       .select({ id: user.id, name: user.name, email: user.email, role: user.role, createdAt: user.createdAt })
@@ -87,29 +104,45 @@ export async function adminGetRequestDetail(publicId: string) {
       .from(user)
       .where(inArray(user.role, ["admin", "agent"]))
       .orderBy(asc(user.name)),
+    // Archivés compris (affichés comme retirés) ; jamais l'URL du blob ni l'id interne.
+    db
+      .select({
+        id: requestDeliverable.publicId,
+        label: requestDeliverable.label,
+        fileName: requestDeliverable.fileName,
+        contentType: requestDeliverable.contentType,
+        size: requestDeliverable.size,
+        createdAt: requestDeliverable.createdAt,
+        archivedAt: requestDeliverable.archivedAt,
+        uploadedByName: user.name,
+      })
+      .from(requestDeliverable)
+      .leftJoin(user, eq(user.id, requestDeliverable.uploadedBy))
+      .where(eq(requestDeliverable.requestId, id))
+      .orderBy(asc(requestDeliverable.createdAt), asc(requestDeliverable.id)),
+    db
+      .select({ id: invoice.publicId, number: invoice.number, total: invoice.total, issuedAt: invoice.issuedAt })
+      .from(invoice)
+      .where(eq(invoice.requestId, id))
+      .orderBy(desc(invoice.issuedAt)),
+    listRequestMessages(id),
   ])
 
-  return { request: req, documentType: docType, client, values, events, assignees }
-}
-
-/** Tous les champs d'une démarche, archivés compris (pour afficher l'historique). */
-export async function staffGetDocumentFields(documentTypeId: number) {
-  await requireStaff()
-  return db
-    .select()
-    .from(documentField)
-    .where(eq(documentField.documentTypeId, documentTypeId))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
-}
-
-/** Champs actifs, pour l'éditeur de champs (admin). */
-export async function adminGetDocumentFields(documentTypeId: number) {
-  await requireAdmin()
-  return db
-    .select()
-    .from(documentField)
-    .where(and(eq(documentField.documentTypeId, documentTypeId), eq(documentField.archived, false)))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
+  // Offre active du client : priorité et formalités incluses (lot G).
+  const clientSubscription = await getActiveSubscription(req.userId)
+  return {
+    request: req,
+    documentType: docType,
+    client,
+    values,
+    events,
+    // Un agent ne peut assigner qu'à lui-même (ou remettre dans la file).
+    assignees: assignees.filter((a) => canStaffAssign(me, a.id)),
+    deliverables,
+    invoices,
+    messages,
+    clientPlan: clientSubscription ? { id: clientSubscription.plan, name: planName(clientSubscription.plan), priority: planEntitlements(clientSubscription.plan).priority } : null,
+  }
 }
 
 export async function adminGetUsers({ limit = PAGE_SIZE, offset = 0 }: { limit?: number; offset?: number } = {}) {
@@ -226,12 +259,16 @@ export async function staffGetLegalAdvice({
         createdAt: legalAdvice.createdAt,
         clientName: user.name,
         agentName: agent.name,
+        priority: prioritySql(legalAdvice.userId),
       })
       .from(legalAdvice)
       .leftJoin(user, eq(user.id, legalAdvice.userId))
       .leftJoin(agent, eq(agent.id, legalAdvice.assignedAgentId))
       .where(where)
-      .orderBy(desc(legalAdvice.createdAt))
+      .orderBy(
+        desc(sql`(${prioritySql(legalAdvice.userId)} and ${inArray(legalAdvice.status, [...OPEN_ADVICE_STATUSES])})`),
+        desc(legalAdvice.createdAt)
+      )
       .limit(limit)
       .offset(offset),
     db.select({ value: count() }).from(legalAdvice).where(where),
@@ -298,4 +335,34 @@ export async function adminGetArticle(publicId: string) {
     .where(and(eq(resourceArticle.publicId, publicId), isNull(resourceArticle.archivedAt)))
     .limit(1)
   return row ?? null
+}
+
+/** Actes générés d'une demande (lot E1) et nombre de modèles actifs de sa démarche. */
+export async function adminGetRequestActs(requestId: number, documentTypeId: number) {
+  await requireStaff()
+  const [acts, [{ links }]] = await Promise.all([
+    db
+      .select({
+        id: requestAct.publicId,
+        label: requestAct.label,
+        format: requestAct.format,
+        content: requestAct.content,
+        missing: requestAct.missing,
+        status: requestAct.status,
+        updatedAt: requestAct.updatedAt,
+        publishedAt: requestAct.publishedAt,
+        updatedByName: user.name,
+        linkId: documentTypeTemplate.publicId,
+      })
+      .from(requestAct)
+      .leftJoin(user, eq(user.id, requestAct.updatedBy))
+      .leftJoin(documentTypeTemplate, eq(documentTypeTemplate.id, requestAct.documentTemplateId))
+      .where(eq(requestAct.requestId, requestId))
+      .orderBy(asc(requestAct.status), asc(requestAct.createdAt), asc(requestAct.id)),
+    db
+      .select({ links: count() })
+      .from(documentTypeTemplate)
+      .where(and(eq(documentTypeTemplate.documentTypeId, documentTypeId), eq(documentTypeTemplate.active, true))),
+  ])
+  return { acts: acts.map((a) => ({ ...a, format: a.format === "pdf" ? ("pdf" as const) : ("docx" as const) })), activeLinks: links }
 }

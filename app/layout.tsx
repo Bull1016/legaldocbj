@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next'
 import { Inter, Fraunces } from 'next/font/google'
 import { Toaster } from '@/components/ui/sonner'
 import './globals.css'
+import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from '@/lib/seo'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -17,9 +18,26 @@ const fraunces = Fraunces({
 })
 
 export const metadata: Metadata = {
-  title: 'LegalDoc BJ — Vos démarches juridiques simplifiées',
-  description:
-    "Plateforme de services juridiques : demandez et suivez vos documents officiels (casier judiciaire, certificat de nationalité, et plus) en toute sécurité.",
+  // URL absolues des balises Open Graph, du canonique et du sitemap.
+  metadataBase: new URL(siteUrl()),
+  title: {
+    default: 'LegalDoc BJ — Créez et gérez votre entreprise au Bénin',
+    template: '%s — LegalDoc BJ',
+  },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  openGraph: {
+    type: 'website',
+    locale: 'fr_BJ',
+    siteName: SITE_NAME,
+    title: 'LegalDoc BJ — Créez et gérez votre entreprise au Bénin',
+    description: SITE_DESCRIPTION,
+  },
+  twitter: { card: 'summary_large_image' },
+  // Search Console : jeton de vérification (balise meta), facultatif.
+  ...(process.env.GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
+    : {}),
   icons: {
     icon: '/compliant.svg',
     shortcut: '/compliant.svg',

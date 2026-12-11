@@ -2,12 +2,22 @@ import { getStaffPageUser } from "@/lib/authz"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { parsePublicId } from "@/lib/public-id"
-import { ArrowLeft, FileText, Download, User, Mail, Calendar, HelpCircle } from "lucide-react"
+import { ArrowLeft, FileText, User, Mail, Calendar, Receipt } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/status-badge"
-import { adminGetRequestDetail, staffGetDocumentFields } from "@/lib/admin-queries"
+import { PriorityBadge } from "@/components/priority-badge"
+import { formatPrice } from "@/lib/status"
+import { adminGetRequestActs, adminGetRequestDetail } from "@/lib/admin-queries"
+import { RequestActsAdmin } from "@/components/request-acts-admin"
+import { isAdmin } from "@/lib/roles"
+import { loadFormDefinition } from "@/lib/questionnaire"
+import { RequestAnswersView } from "@/components/request-answers-view"
 import { RequestAdminControls } from "@/components/request-admin-controls"
+import { RequestDeliverablesAdmin } from "@/components/request-deliverables-admin"
+import { RequestMessages } from "@/components/request-messages"
+import { canMessageOnStatus } from "@/lib/messages"
+import { PricingBreakdown } from "@/components/pricing-breakdown"
 
 export const dynamic = "force-dynamic"
 
@@ -16,18 +26,19 @@ export default async function AdminRequestDetailPage({
 }: {
   params: Promise<{ id: string }>
 }) {
-  await getStaffPageUser()
+  const me = await getStaffPageUser()
   const { id } = await params
   const publicId = parsePublicId(id) ?? notFound()
 
   const detail = await adminGetRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, client, values, events, assignees } = detail
-  const fields = await staffGetDocumentFields(req.documentTypeId)
-
-  const getFieldLabel = (fieldId: number, key: string) =>
-    fields.find((f) => f.id === fieldId)?.label ?? key
+  const { request: req, documentType, client, values, events, assignees, deliverables, invoices, messages, clientPlan } = detail
+  // Archivés compris : les anciennes demandes gardent leurs libellés.
+  const [definition, { acts, activeLinks }] = await Promise.all([
+    loadFormDefinition(req.documentTypeId, { activeOnly: false }),
+    adminGetRequestActs(req.id, req.documentTypeId),
+  ])
 
   return (
     <div className="space-y-6">
@@ -52,7 +63,7 @@ export default async function AdminRequestDetailPage({
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {(documentType?.price ?? 0) > 0 && (
+            {req.totalAmount > 0 && (
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                   req.paymentStatus === "paid" ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
@@ -64,11 +75,41 @@ export default async function AdminRequestDetailPage({
             <StatusBadge status={req.status} />
           </div>
         </div>
+        {invoices.length > 0 && (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1" aria-label="Reçus de paiement">
+            {invoices.map((inv) => (
+              <li key={inv.id}>
+                <a
+                  href={`/api/invoices/${inv.id}`}
+                  className="inline-flex items-center gap-1.5 text-sm text-primary underline underline-offset-2"
+                >
+                  <Receipt className="h-4 w-4" aria-hidden="true" />
+                  Reçu {inv.number} ({formatPrice(inv.total)})
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Colonne de gauche : Informations soumises & Client */}
         <div className="lg:col-span-2 space-y-6">
+          {req.pricing && (
+            <Card className="p-6">
+              <h3 className="font-serif text-lg font-semibold flex items-center gap-2">
+                <Receipt className="h-5 w-5 text-primary" aria-hidden="true" /> Formule et montant
+              </h3>
+              <Separator className="my-4" />
+              <PricingBreakdown snapshot={req.pricing} total={req.totalAmount} />
+              {req.feesAmount > 0 && (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Frais légaux encaissés pour le compte du client : {formatPrice(req.feesAmount)} à reverser.
+                </p>
+              )}
+            </Card>
+          )}
+
           {/* Fiche Client */}
           <Card className="p-6">
             <h3 className="font-serif text-lg font-semibold flex items-center gap-2">
@@ -88,6 +129,13 @@ export default async function AdminRequestDetailPage({
                   </a>
                 </div>
                 <div>
+                  <p className="text-xs font-medium text-muted-foreground">Abonnement</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-2 text-foreground">
+                    {clientPlan ? clientPlan.name : "Aucun abonnement actif"}
+                    {clientPlan?.priority && <PriorityBadge />}
+                  </p>
+                </div>
+                <div>
                   <p className="text-xs font-medium text-muted-foreground">Rôle utilisateur</p>
                   <p className="capitalize text-foreground mt-0.5">{client.role}</p>
                 </div>
@@ -101,44 +149,36 @@ export default async function AdminRequestDetailPage({
             )}
           </Card>
 
+          <RequestMessages
+            requestId={req.publicId}
+            viewer="staff"
+            messages={messages}
+            canSend={canMessageOnStatus(req.status)}
+            closedReason="Brouillon du client : la messagerie s'ouvre à la soumission."
+          />
+
           {/* Formulaire soumis */}
           <Card className="p-6">
             <h3 className="font-serif text-lg font-semibold flex items-center gap-2">
               <FileText className="h-5 w-5 text-primary" /> Données et pièces fournies
             </h3>
             <Separator className="my-4" />
-            {values.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Aucune donnée n&apos;a été fournie pour cette demande.</p>
-            ) : (
-              <dl className="space-y-4">
-                {values.map((v) => (
-                  <div key={v.id} className="flex flex-col gap-1 border-b pb-3 last:border-b-0 last:pb-0">
-                    <dt className="text-sm font-semibold text-foreground">
-                      {getFieldLabel(v.fieldId, v.fieldKey)}
-                    </dt>
-                    <dd className="text-sm text-foreground mt-1">
-                      {v.fileUrl ? (
-                        <a
-                          href={`/api/documents/${v.publicId}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-2 text-primary hover:underline bg-primary/5 px-3 py-1.5 rounded border border-primary/10 w-fit"
-                        >
-                          <FileText className="h-4 w-4" aria-hidden="true" />
-                          <span className="font-medium">{v.fileName ?? "Fichier joint"}</span>
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      ) : (
-                        <span className="bg-muted/50 px-3 py-2 rounded border border-border block whitespace-pre-wrap">
-                          {v.value ?? "—"}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
+            <RequestAnswersView
+              definition={definition}
+              values={values}
+              emptyText="Aucune donnée n'a été fournie pour cette demande."
+            />
           </Card>
+
+          <RequestActsAdmin
+            requestId={req.publicId}
+            documentTypeId={documentType?.publicId ?? ""}
+            acts={acts}
+            activeLinks={activeLinks}
+            canGenerate={!["draft", "rejected"].includes(req.status)}
+            canPublish={["submitted", "in_review", "need_info", "completed"].includes(req.status)}
+            isAdmin={isAdmin(me.role)}
+          />
         </div>
 
         {/* Colonne de droite : Contrôles Admin & Historique */}
@@ -149,7 +189,15 @@ export default async function AdminRequestDetailPage({
             currentStatus={req.status}
             currentAssigneeId={req.assignedTo}
             assignees={assignees}
+            deliverableCount={deliverables.filter((d) => !d.archivedAt).length}
           />
+
+          <RequestDeliverablesAdmin
+            requestId={req.publicId}
+            canUpload={req.status !== "draft" && req.status !== "rejected"}
+            deliverables={deliverables}
+          />
+
 
           {/* Journal des événements (Historique) */}
           <Card className="p-6">

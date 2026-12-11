@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import Link from "next/link"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
@@ -13,11 +14,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { MessageSquare, Scale, CheckCircle2, ShieldCheck, Send, Loader2 } from "lucide-react"
 import { createLegalAdviceAction } from "@/app/actions/legal-advice"
 
+// Valeur enregistrée → libellé affiché (SelectValue affiche le libellé grâce à `items`).
+const LEGAL_DOMAINS: Record<string, string> = {
+  "Droit des Sociétés / OHADA": "Droit des Sociétés / OHADA",
+  "Fiscalité & Impôts": "Fiscalité & Impôts Béninois",
+  "Droit du Travail & CNSS": "Droit du Travail & CNSS",
+  "Rédaction de Contrats": "Rédaction de Contrats & Baux",
+  "Propriété Intellectuelle (OAPI)": "Propriété Intellectuelle (OAPI)",
+}
+
 export default function ConseilJuridiquePage() {
   const router = useRouter()
   const [submitted, setSubmitted] = useState(false)
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState("")
+  const [quotaReached, setQuotaReached] = useState(false)
+  const hydrated = useHydrated()
   const [formData, setFormData] = useState({
     subject: "",
     category: "Droit des Sociétés / OHADA",
@@ -29,6 +41,7 @@ export default function ConseilJuridiquePage() {
     if (!formData.subject.trim() || !formData.description.trim()) return
     setLoading(true)
     setErrorMsg("")
+    setQuotaReached(false)
 
     try {
       const res = await createLegalAdviceAction(formData)
@@ -37,6 +50,7 @@ export default function ConseilJuridiquePage() {
         return
       }
       if (!res.success) {
+        setQuotaReached(res.code === "quota_reached")
         setErrorMsg(res.error)
         return
       }
@@ -99,20 +113,21 @@ export default function ConseilJuridiquePage() {
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-muted-foreground">Domaine juridique</Label>
                       <Select
+                        items={LEGAL_DOMAINS}
                         value={formData.category}
                         onValueChange={(val) => {
                           if (val) setFormData({ ...formData, category: val })
                         }}
                       >
-                        <SelectTrigger className="bg-card">
+                        <SelectTrigger className="w-full bg-card">
                           <SelectValue placeholder="Sélectionnez le domaine" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="Droit des Sociétés / OHADA">Droit des Sociétés / OHADA</SelectItem>
-                          <SelectItem value="Fiscalité & Impôts">Fiscalité &amp; Impôts Béninois</SelectItem>
-                          <SelectItem value="Droit du Travail & CNSS">Droit du Travail &amp; CNSS</SelectItem>
-                          <SelectItem value="Rédaction de Contrats">Rédaction de Contrats &amp; Baux</SelectItem>
-                          <SelectItem value="Propriété Intellectuelle (OAPI)">Propriété Intellectuelle (OAPI)</SelectItem>
+                          {Object.entries(LEGAL_DOMAINS).map(([value, label]) => (
+                            <SelectItem key={value} value={value}>
+                              {label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -141,14 +156,27 @@ export default function ConseilJuridiquePage() {
                     </div>
 
                     {errorMsg && (
-                      <p className="text-xs text-destructive font-medium">{errorMsg}</p>
+                      <p className="text-xs text-destructive font-medium">
+                        {errorMsg}
+                        {quotaReached && (
+                          <>
+                            {" "}
+                            <Link href="/abonnements" className="underline underline-offset-2">
+                              Voir les abonnements
+                            </Link>
+                          </>
+                        )}
+                      </p>
                     )}
                   </CardContent>
                   <CardFooter className="bg-muted/40 border-t p-4 rounded-b-xl flex justify-between">
                     <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      Tarif consultation : <strong className="text-foreground">15 000 FCFA</strong>
+                      Incluse dans les{" "}
+                      <Link href="/abonnements" className="font-medium text-foreground underline underline-offset-2">
+                        abonnements
+                      </Link>
                     </span>
-                    <Button type="submit" disabled={loading} className="font-semibold gap-2">
+                    <Button type="submit" disabled={loading || !hydrated} className="font-semibold gap-2">
                       {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Envoyer ma demande
                     </Button>
                   </CardFooter>

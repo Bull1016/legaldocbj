@@ -1,20 +1,23 @@
 import Link from "next/link"
-import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft, ScrollText, MessagesSquare, FileSignature, Newspaper } from "lucide-react"
+import { LayoutDashboard, FolderOpen, Users, FileText, ArrowLeft, ScrollText, MessagesSquare, MessageSquare, FileSignature, Newspaper, Quote } from "lucide-react"
 import { isAdmin } from "@/lib/roles"
 import { getStaffPageUser } from "@/lib/authz"
 import { Logo } from "@/components/brand"
 import { UserMenu } from "@/components/user-menu"
 import { AdminNav, AdminNavMobile } from "@/components/admin-nav"
+import { countUnreadMessagesForStaff } from "@/lib/messages"
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   // Connexion, rôle du personnel et 2FA obligatoire.
   const user = await getStaffPageUser()
 
   const isUserAdmin = isAdmin(user.role)
+  const unreadMessages = await countUnreadMessagesForStaff(user)
 
   const adminNav = [
     { href: "/admin", label: "Vue d'ensemble", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     { href: "/admin/demandes", label: "Toutes les demandes", icon: <FolderOpen className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+    { href: "/admin/messages", label: "Messages clients", icon: <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />, badge: unreadMessages },
     { href: "/admin/conseils", label: "Conseils juridiques", icon: <MessagesSquare className="h-4 w-4 shrink-0" aria-hidden="true" /> },
     ...(isUserAdmin
       ? [
@@ -22,6 +25,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           { href: "/admin/demarches", label: "Gestion des démarches", icon: <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/modeles", label: "Modèles d'actes", icon: <FileSignature className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/articles", label: "Articles & guides", icon: <Newspaper className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+          { href: "/admin/confiance", label: "Témoignages & équipe", icon: <Quote className="h-4 w-4 shrink-0" aria-hidden="true" /> },
           { href: "/admin/journal", label: "Journal d'audit", icon: <ScrollText className="h-4 w-4 shrink-0" aria-hidden="true" /> },
         ]
       : []),
