@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { ShieldCheck, Scale, Eye, UserRound } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { WhatsAppButton } from "@/components/whatsapp-button"
@@ -86,9 +86,9 @@ export default async function AboutPage() {
 
         <div className="mt-12 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-6">
           <p className="flex-1 font-medium">Un projet, une question ?</p>
-          <Button nativeButton={false} render={<Link href="/services" />}>
+          <Link href="/services" className={buttonVariants()}>
             Voir les démarches
-          </Button>
+          </Link>
           <WhatsAppButton label="Écrire sur WhatsApp" />
         </div>
       </main>

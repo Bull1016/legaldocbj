@@ -49,7 +49,7 @@ test("visiteur : questionnaire sans compte, connexion dans le parcours, paiement
   await page.getByRole("button", { name: /Suivant/ }).click()
 
   await page.getByLabel("Oui").check()
-  await page.getByLabel(/Je certifie l'exactitude/).check()
+  await page.getByRole("checkbox", { name: /Je certifie l'exactitude/ }).check()
   await page.getByRole("button", { name: /Suivant/ }).click()
   await expect(page.getByRole("heading", { name: "Récapitulatif" })).toBeVisible()
   await expect(page.getByRole("button", { name: /Enregistrer le brouillon/ })).toHaveCount(0)
@@ -98,14 +98,14 @@ test("visiteur : création de compte dans le parcours, confirmation d'e-mail dem
   await fillAssociate(page)
   await page.getByRole("button", { name: /Suivant/ }).click()
   await page.getByLabel("Oui").check()
-  await page.getByLabel(/Je certifie l'exactitude/).check()
+  await page.getByRole("checkbox", { name: /Je certifie l'exactitude/ }).check()
   await page.getByRole("button", { name: /Suivant/ }).click()
 
   await page.getByRole("button", { name: "Continuer : créer mon compte" }).click()
   await page.getByLabel("Nom complet").fill("Visiteur E2E")
   await page.getByLabel("Adresse e-mail").fill(`visiteur-${Date.now()}@e2e.test`)
   await page.getByLabel("Mot de passe", { exact: true }).fill("visiteur-e2e-password")
-  await page.getByRole("button", { name: "Créer mon compte" }).click()
+  await page.getByRole("button", { name: "Créer mon compte", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Confirmez votre adresse e-mail" })).toBeVisible()
 
   // Les réponses restent dans le navigateur pour le retour depuis le lien de confirmation.

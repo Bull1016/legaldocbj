@@ -15,7 +15,7 @@ import {
   Stamp,
   UserRound,
 } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
 import { ServiceCard } from "@/components/service-card"
@@ -76,12 +76,12 @@ export default async function HomePage() {
                 répondez à un questionnaire en ligne, un juriste s&apos;occupe du reste.
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
-                <Button size="lg" nativeButton={false} render={<Link href="/services#creer" />}>
+                <Link href="/services#creer" className={buttonVariants({ size: "lg" })}>
                   Créer mon entreprise
-                </Button>
-                <Button size="lg" variant="outline" nativeButton={false} render={<Link href="/services" />}>
+                </Link>
+                <Link href="/services" className={buttonVariants({ variant: "outline", size: "lg" })}>
                   Toutes les démarches
-                </Button>
+                </Link>
               </div>
               <p className="mt-4 text-sm text-muted-foreground">
                 Vous hésitez sur la forme ?{" "}
@@ -195,9 +195,9 @@ export default async function HomePage() {
                   {section.services.map((s) => s.name).join(" · ")}
                 </p>
               </div>
-              <Button variant="outline" nativeButton={false} render={<Link href={`/services#${section.anchor}`} />}>
+              <Link href={`/services#${section.anchor}`} className={buttonVariants({ variant: "outline" })}>
                 Voir les démarches
-              </Button>
+              </Link>
             </div>
           </section>
         ))}

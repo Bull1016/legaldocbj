@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Star, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { adminSaveOffers } from "@/app/actions/offers"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -567,9 +567,9 @@ export function OffersEditor({
         <Button type="button" onClick={handleSave} disabled={disabled} className="gap-1.5">
           <Save className="h-4 w-4" aria-hidden="true" /> {saving ? "Enregistrement…" : "Enregistrer"}
         </Button>
-        <Button nativeButton={false} render={<Link href="/admin/demarches" />} variant="ghost">
+        <Link href="/admin/demarches" className={buttonVariants({ variant: "ghost" })}>
           Annuler
-        </Button>
+        </Link>
       </div>
     </div>
   )

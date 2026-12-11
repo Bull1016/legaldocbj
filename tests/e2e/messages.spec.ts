@@ -25,7 +25,7 @@ test("échange de messages entre le client et le personnel", async ({ page }) =>
   await signOut(page)
   await signIn(page, "admin", "/admin/messages")
   await expect(page.getByRole("heading", { name: "Messages clients" })).toBeVisible()
-  await expect(page.getByText("1 non lu")).toBeVisible()
+  await expect(page.getByText("1 non lu", { exact: true })).toBeVisible()
   await page.goto(`/admin/demandes/${requestId}`)
   await waitForHydration(page)
   await expect(page.getByText("Bonjour, quel est le délai habituel ?")).toBeVisible()
@@ -35,10 +35,11 @@ test("échange de messages entre le client et le personnel", async ({ page }) =>
 
   await signOut(page)
   await signIn(page, "client", "/dashboard/messages")
-  await expect(page.getByText("1 non lu")).toBeVisible()
+  await expect(page.getByText("1 non lu", { exact: true })).toBeVisible()
   await page.goto(requestUrl)
   await expect(page.getByText("Comptez 72 heures ouvrées.")).toBeVisible()
-  // Lu à l'ouverture : la pastille de la navigation disparaît.
+  // Lu à l'ouverture : la page rafraîchie, la pastille de la navigation disparaît.
+  await expect(page.getByRole("link", { name: /^Messages \d+ non lus/ })).toHaveCount(0)
   await page.goto("/dashboard/messages")
-  await expect(page.getByText("1 non lu")).toHaveCount(0)
+  await expect(page.getByText("1 non lu", { exact: true })).toHaveCount(0)
 })

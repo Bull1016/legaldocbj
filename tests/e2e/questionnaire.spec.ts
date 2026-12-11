@@ -68,7 +68,7 @@ test("création de SARL à deux associés, avec conditions et sauvegarde automat
   await page.getByLabel("Non").check()
   await page.getByLabel(/Nom et prénoms du gérant/).fill("Jean Houngbo")
   await page.getByLabel(/Téléphone du gérant/).fill("0161000000")
-  await page.getByLabel(/Je certifie l'exactitude/).check()
+  await page.getByRole("checkbox", { name: /Je certifie l'exactitude/ }).check()
   await page.getByRole("button", { name: /Suivant/ }).click()
 
   // Récapitulatif : formule, option et frais légaux détaillés (75 000 + 30 000 + 17 000).

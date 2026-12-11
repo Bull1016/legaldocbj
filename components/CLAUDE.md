@@ -5,7 +5,7 @@ Chargé quand on touche aux composants. `components/ui` = composants shadcn **Ba
 ## Règles
 
 - Composants Base UI : utiliser la prop **`render`**, **jamais `asChild`** (Radix, bloqué par ESLint).
-  Exemple : `<Button nativeButton={false} render={<Link href="/x" />}>Texte</Button>`, ou `<Link className={buttonVariants()}>`.
+  Lien en forme de bouton : **`<Link href="/x" className={buttonVariants({ variant, size })}>`**, jamais `<Button nativeButton={false} render={<Link />}>` (Base UI lui donne le rôle `button` : annoncé comme bouton, introuvable par `getByRole("link")`).
 - Ne jamais passer un composant (fonction, ex. icône lucide) d'un Server Component à un Client Component : passer l'élément rendu (`icon: <Users className="h-4 w-4" />`).
 - `Select` : passer `items` (valeur → libellé) pour que `SelectValue` affiche le libellé.
 - Utiliser les composants de `components/ui` (ex. `Select`) plutôt que des éléments natifs restylés.

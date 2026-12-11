@@ -20,7 +20,7 @@ import {
   Trash,
   X,
 } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -940,9 +940,9 @@ export function QuestionnaireEditor({
             <Button type="button" onClick={handleSave} disabled={saving || !hydrated} className="gap-1.5">
               <Save className="h-4 w-4" aria-hidden="true" /> {saving ? "Enregistrement…" : "Enregistrer le questionnaire"}
             </Button>
-            <Button nativeButton={false} render={<Link href="/admin/demarches" />} variant="ghost">
+            <Link href="/admin/demarches" className={buttonVariants({ variant: "ghost" })}>
               Annuler
-            </Button>
+            </Link>
           </div>
         </TabsContent>
 

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 import Link from "next/link"
 import { LayoutDashboard, FolderOpen, Plus, Inbox } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { clientNav } from "@/components/client-nav"
@@ -25,9 +25,9 @@ export default async function ClientDashboardPage() {
       currentPath="/dashboard"
       title="Tableau de bord"
       action={
-        <Button size="sm" nativeButton={false} render={<Link href="/dashboard/nouvelle-demande" />}>
+        <Link href="/dashboard/nouvelle-demande" className={buttonVariants({ size: "sm" })}>
           <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" /> Nouvelle demande
-        </Button>
+        </Link>
       }
     >
       <p className="mb-6 text-muted-foreground">
@@ -47,9 +47,9 @@ export default async function ClientDashboardPage() {
             <Inbox className="h-6 w-6" aria-hidden="true" />
           </span>
           <p className="text-muted-foreground">Vous n&apos;avez pas encore de demande.</p>
-          <Button nativeButton={false} render={<Link href="/dashboard/nouvelle-demande" />}>
+          <Link href="/dashboard/nouvelle-demande" className={buttonVariants()}>
             Créer ma première demande
-          </Button>
+          </Link>
         </Card>
       ) : (
         <Card className="divide-y divide-border p-0">

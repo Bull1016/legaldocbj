@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { SiteHeader } from "@/components/site-header"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -190,9 +190,9 @@ export default function ConseilJuridiquePage() {
                   Votre demande a bien été enregistrée dans votre compte. Nos juristes l&apos;examineront dans les meilleurs délais.
                 </p>
                 <div className="mt-4 flex flex-wrap justify-center gap-3">
-                  <Button nativeButton={false} render={<Link href="/dashboard/conseils" />}>
+                  <Link href="/dashboard/conseils" className={buttonVariants()}>
                     Suivre mes questions
-                  </Button>
+                  </Link>
                   <Button onClick={() => setSubmitted(false)} variant="outline">
                     Poser une autre question
                   </Button>

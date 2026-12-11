@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { FolderOpen, Eye, Receipt } from "lucide-react"
 import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import {
   Table,
   TableHeader,
@@ -103,9 +103,9 @@ export default async function AdminRequestsPage({
                     )}
                   </TableCell>
                   <TableCell className="pr-6 text-right">
-                    <Button size="sm" variant="outline" className="gap-1.5 h-8" nativeButton={false} render={<Link href={`/admin/demandes/${req.id}`} />}>
+                    <Link href={`/admin/demandes/${req.id}`} className={buttonVariants({ variant: "outline", size: "sm", className: "gap-1.5 h-8" })}>
                       <Eye className="h-3.5 w-3.5" /> Gérer
-                    </Button>
+                    </Link>
                   </TableCell>
                 </TableRow>
               ))}

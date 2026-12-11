@@ -10,7 +10,7 @@ import {
   ArrowRight,
   } from "lucide-react"
 import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { adminGetStats, adminGetRequests } from "@/lib/admin-queries"
 import { getStaffPageUser } from "@/lib/authz"
 import { StatusBadge } from "@/components/status-badge"
@@ -72,9 +72,9 @@ export default async function AdminDashboardPage() {
               <h3 className="font-serif text-xl font-semibold">Demandes récentes</h3>
               <p className="text-xs text-muted-foreground">Dernières démarches soumises par les clients</p>
             </div>
-            <Button variant="ghost" size="sm" className="gap-1.5" nativeButton={false} render={<Link href="/admin/demandes" />}>
+            <Link href="/admin/demandes" className={buttonVariants({ variant: "ghost", size: "sm", className: "gap-1.5" })}>
               Voir tout <ArrowRight className="h-4 w-4" />
-            </Button>
+            </Link>
           </div>
 
           {recentRequests.length === 0 ? (
@@ -97,9 +97,9 @@ export default async function AdminDashboardPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <StatusBadge status={req.status} />
-                    <Button size="sm" variant="outline" className="h-8 text-xs" nativeButton={false} render={<Link href={`/admin/demandes/${req.id}`} />}>
+                    <Link href={`/admin/demandes/${req.id}`} className={buttonVariants({ variant: "outline", size: "sm", className: "h-8 text-xs" })}>
                       Gérer
-                    </Button>
+                    </Link>
                   </div>
                 </div>
               ))}
@@ -114,22 +114,22 @@ export default async function AdminDashboardPage() {
             <p className="text-xs text-muted-foreground mb-4">Raccourcis vers les modules de gestion</p>
 
             <div className="space-y-3">
-              <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/demandes" />}>
+              <Link href="/admin/demandes" className={buttonVariants({ variant: "outline", className: "w-full justify-start gap-2.5 h-10" })}>
                 <FolderOpen className="h-4 w-4 text-muted-foreground" />
                 Consulter les demandes
-              </Button>
+              </Link>
 
               {isUserAdmin && (
                 <>
-                  <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/utilisateurs" />}>
+                  <Link href="/admin/utilisateurs" className={buttonVariants({ variant: "outline", className: "w-full justify-start gap-2.5 h-10" })}>
                     <Users className="h-4 w-4 text-muted-foreground" />
                     Modifier les rôles utilisateurs
-                  </Button>
+                  </Link>
 
-                  <Button variant="outline" className="w-full justify-start gap-2.5 h-10" nativeButton={false} render={<Link href="/admin/demarches" />}>
+                  <Link href="/admin/demarches" className={buttonVariants({ variant: "outline", className: "w-full justify-start gap-2.5 h-10" })}>
                     <FileText className="h-4 w-4 text-muted-foreground" />
                     Gérer les démarches & formulaires
-                  </Button>
+                  </Link>
                 </>
               )}
             </div>

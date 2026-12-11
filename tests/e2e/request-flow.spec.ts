@@ -29,7 +29,7 @@ test("démarche payante de bout en bout", async ({ page }) => {
   expect(receipt.headers()["content-type"]).toBe("application/pdf")
   await page.goto("/dashboard/abonnement")
   await expect(page.getByRole("heading", { name: "Mes reçus" })).toBeVisible()
-  await expect(page.getByRole("link", { name: /PDF du reçu LDB-/ })).toBeVisible()
+  await expect(page.getByRole("link", { name: /PDF du reçu LDB-/ }).first()).toBeVisible()
   const requestId = requestUrl.split("/").pop()
 
   await signOut(page)

@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ArrowLeft, FileText, CheckCircle2, Check, Clock, Quote, ShieldCheck } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { SiteHeader } from "@/components/site-header"
 import { SiteFooter } from "@/components/site-footer"
@@ -120,9 +120,9 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
         {service.description && <p className="mt-5 max-w-2xl leading-relaxed text-muted-foreground">{service.description}</p>}
 
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Button size="lg" nativeButton={false} render={<Link href={cta} />}>
+          <Link href={cta} className={buttonVariants({ size: "lg" })}>
             Commencer
-          </Button>
+          </Link>
           <WhatsAppButton size="lg" topic={service.name} label="Une question ? WhatsApp" />
         </div>
 
@@ -320,9 +320,9 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
         )}
 
         <div className="mt-10 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-6">
-          <Button size="lg" nativeButton={false} render={<Link href={cta} />}>
+          <Link href={cta} className={buttonVariants({ size: "lg" })}>
             Commencer ma démarche
-          </Button>
+          </Link>
           {!user ? (
             <p className="text-sm text-muted-foreground">
               Sans engagement : le compte et le paiement viennent à la fin.{" "}
