@@ -17,6 +17,7 @@ import { publicIdSchema } from "@/lib/public-id"
 import { user as userTable } from "@/lib/db/schema"
 import { getConsultationQuota, getEntitlements } from "@/lib/entitlements"
 import { planName } from "@/lib/plans"
+import { formatDate } from "@/lib/format"
 
 const MAX_REQUESTS_PER_DAY = 5
 
@@ -71,7 +72,7 @@ export async function createLegalAdviceAction(rawInput: unknown) {
         code: "quota_reached" as const,
         error: !entitlements.subscription
           ? "Les consultations juridiques sont réservées aux abonnés. Choisissez une offre pour poser votre question."
-          : `Vous avez utilisé la consultation incluse dans votre abonnement pour cette période. Prochaine consultation disponible le ${quota.period!.end.toLocaleDateString("fr-FR", { timeZone: "Africa/Porto-Novo" })}, ou passez au ${planName("pro")} (consultations illimitées).`,
+          : `Vous avez utilisé la consultation incluse dans votre abonnement pour cette période. Prochaine consultation disponible le ${formatDate(quota.period!.end)}, ou passez au ${planName("pro")} (consultations illimitées).`,
       }
     }
 

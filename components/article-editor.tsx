@@ -1,6 +1,8 @@
 "use client"
 
 import { useState } from "react"
+import dynamic from "next/dynamic"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -12,8 +14,13 @@ import { createCategoryAction } from "@/app/actions/categories"
 import { saveResourceArticleAction } from "@/app/actions/content"
 import { CategoryCombobox, type CategoryOption } from "@/components/category-combobox"
 import { HelpTooltip } from "@/components/help-tooltip"
-import { MarkdownEditor } from "@/components/markdown-editor"
 import { useHydrated } from "@/lib/use-hydrated"
+
+// Tiptap est lourd et ne sert qu'au back-office : chargé seulement à l'ouverture de l'éditeur.
+const MarkdownEditor = dynamic(() => import("@/components/markdown-editor").then((m) => m.MarkdownEditor), {
+  ssr: false,
+  loading: () => <Skeleton className="h-96 w-full" />,
+})
 
 function slugify(text: string) {
   return text

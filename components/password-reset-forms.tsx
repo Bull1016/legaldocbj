@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label"
 
 function Shell({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
+    <main id="contenu" className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
       <Link href="/" className="mb-6" aria-label="Accueil">
         <Logo className="text-xl" />
       </Link>
@@ -23,7 +23,7 @@ function Shell({ title, description, children }: { title: string; description: s
         <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
         {children}
       </Card>
-    </div>
+    </main>
   )
 }
 

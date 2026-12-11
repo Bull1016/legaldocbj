@@ -8,6 +8,7 @@ import { clientNav } from "@/components/client-nav"
 import { StatusBadge } from "@/components/status-badge"
 import { getSessionUser } from "@/lib/session"
 import { getMyRequests } from "@/lib/queries"
+import { formatDate } from "@/lib/format"
 
 
 export default async function ClientDashboardPage() {
@@ -62,7 +63,7 @@ export default async function ClientDashboardPage() {
               <div className="min-w-0">
                 <p className="truncate font-medium">{r.documentTypeName ?? "Démarche"}</p>
                 <p className="text-xs text-muted-foreground">
-                  {r.reference} · {new Date(r.createdAt).toLocaleDateString("fr-FR")}
+                  {r.reference} · {formatDate(r.createdAt)}
                 </p>
               </div>
               <StatusBadge status={r.status} />

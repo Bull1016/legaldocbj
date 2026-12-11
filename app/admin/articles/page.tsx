@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ArticlePublishedSwitch, ArticleRowActions } from "@/components/article-row-controls"
 import { adminGetArticles } from "@/lib/admin-queries"
 import { getAdminPageUser } from "@/lib/authz"
+import { formatDate } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -56,7 +57,7 @@ export default async function AdminArticlesPage() {
                     <span className="block text-xs text-muted-foreground">/ressources/{a.slug}</span>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{a.category}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{a.updatedAt.toLocaleDateString("fr-FR")}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{formatDate(a.updatedAt)}</TableCell>
                   <TableCell>
                     <ArticlePublishedSwitch article={row} />
                   </TableCell>

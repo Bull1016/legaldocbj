@@ -17,6 +17,7 @@ import { RequestMessages } from "@/components/request-messages"
 import { RequestAnswersView } from "@/components/request-answers-view"
 import { canMessageOnStatus } from "@/lib/messages"
 import { PricingBreakdown } from "@/components/pricing-breakdown"
+import { formatDate, formatDateTime } from "@/lib/format"
 
 
 export default async function RequestDetailPage({
@@ -51,7 +52,7 @@ export default async function RequestDetailPage({
         <div>
           <h2 className="font-serif text-2xl font-semibold">{documentType?.name}</h2>
           <p className="text-sm text-muted-foreground">
-            Référence {req.reference} · Créée le {new Date(req.createdAt).toLocaleDateString("fr-FR")}
+            Référence {req.reference} · Créée le {formatDate(req.createdAt)}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -157,7 +158,7 @@ export default async function RequestDetailPage({
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-medium">{d.label}</span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {d.fileName} · {formatFileSize(d.size)} · {new Date(d.createdAt).toLocaleDateString("fr-FR")}
+                        {d.fileName} · {formatFileSize(d.size)} · {formatDate(d.createdAt)}
                       </span>
                     </span>
                     <Download className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -215,7 +216,7 @@ export default async function RequestDetailPage({
                   <p className="text-sm">{e.message ?? e.type}</p>
                   <p className="text-xs text-muted-foreground">
                     {e.actorName ? `${e.actorName} · ` : ""}
-                    {new Date(e.createdAt).toLocaleString("fr-FR")}
+                    {formatDateTime(e.createdAt)}
                   </p>
                 </div>
               </li>

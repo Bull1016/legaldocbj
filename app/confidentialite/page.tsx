@@ -19,7 +19,7 @@ export default function ConfidentialitePage() {
   return (
     <div className="flex min-h-screen flex-col bg-muted/50">
       <SiteHeader />
-      <main className="container mx-auto max-w-4xl flex-1 px-4 py-12">
+      <main id="contenu" className="container mx-auto max-w-4xl flex-1 px-4 py-12">
         <h1 className="mb-6 text-3xl font-bold text-foreground">Politique de confidentialité</h1>
         <div className="space-y-8 rounded-xl border border-border bg-card p-8 leading-relaxed text-foreground shadow-sm">
           <section>

@@ -15,6 +15,7 @@ import { adminGetStats, adminGetRequests } from "@/lib/admin-queries"
 import { getStaffPageUser } from "@/lib/authz"
 import { StatusBadge } from "@/components/status-badge"
 import { isAdmin } from "@/lib/roles"
+import { formatDate, formatTime } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -92,7 +93,7 @@ export default async function AdminDashboardPage() {
                       Ref: {req.reference} · Client : {req.clientName} ({req.clientEmail})
                     </p>
                     <p className="text-[10px] text-muted-foreground/80 mt-0.5">
-                      Soumis le {new Date(req.createdAt).toLocaleDateString("fr-FR")} à {new Date(req.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                      Soumis le {formatDate(req.createdAt)} à {formatTime(req.createdAt)}
                     </p>
                   </div>
                   <div className="flex items-center gap-3">

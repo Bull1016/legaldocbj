@@ -59,7 +59,7 @@ export default async function HomePage() {
       <JsonLd data={organizationJsonLd()} />
       <SiteHeader />
 
-      <main className="flex-1">
+      <main id="contenu" className="flex-1">
         {/* Hero : l'entreprise d'abord */}
         <section className="relative overflow-hidden">
           <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 md:grid-cols-2 md:py-24">
@@ -149,7 +149,7 @@ export default async function HomePage() {
                     <Link
                       key={section.anchor}
                       href={`/services#${section.anchor}`}
-                      className="group flex items-start gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:border-primary/40 hover:shadow-md"
+                      className="group flex items-start gap-4 rounded-xl border border-border bg-card p-5 transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-md"
                     >
                       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
                         {SECTION_ICONS[section.anchor] ?? <Building2 className="h-5 w-5" aria-hidden="true" />}

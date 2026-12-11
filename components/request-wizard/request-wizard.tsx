@@ -522,7 +522,7 @@ export function RequestWizard({
             aria-valuenow={screenIndex + 1}
             aria-label="Progression"
           >
-            <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${((screenIndex + 1) / totalScreens) * 100}%` }} />
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${((screenIndex + 1) / totalScreens) * 100}%` }} />
           </div>
           <ol className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             {screens.map((s, i) => (

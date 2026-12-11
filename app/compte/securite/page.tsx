@@ -24,7 +24,7 @@ export default async function AccountSecurityPage({
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="container mx-auto max-w-xl flex-1 px-4 py-10">
+      <main id="contenu" className="container mx-auto max-w-xl flex-1 px-4 py-10">
         <Link
           href={staff ? "/admin" : "/dashboard"}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"

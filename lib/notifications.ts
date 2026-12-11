@@ -4,6 +4,7 @@ import { sendEmail } from "@/lib/email"
 import { escapeHtml } from "@/lib/html"
 import { logger } from "@/lib/logger"
 import { formatPrice, STATUS_LABELS, type RequestStatus } from "@/lib/status"
+import { formatDate } from "@/lib/format"
 
 // E-mails transactionnels. Toujours appelés APRÈS la transaction SQL ;
 // un échec d'envoi est journalisé sans faire échouer l'action.
@@ -149,7 +150,7 @@ export async function notifySubscriptionExpiring(input: { to: string; name: stri
     layout(
       "Renouvelez votre abonnement",
       `<p>Bonjour ${escapeHtml(input.name)},</p><p>Votre abonnement <strong>${escapeHtml(input.planName)}</strong> prend fin le ${escapeHtml(
-        input.endDate.toLocaleDateString("fr-FR")
+        formatDate(input.endDate)
       )}. Renouvelez-le pour continuer à bénéficier de vos services.</p>`,
       { href: appUrl("/dashboard/abonnement"), label: "Renouveler" }
     )
@@ -170,7 +171,7 @@ export async function notifyObligationDue(input: {
       "Rappel d'échéance",
       `<p>Bonjour ${escapeHtml(input.name)},</p><p>L'obligation « ${escapeHtml(input.title)} » de ${escapeHtml(
         input.companyName
-      )} arrive à échéance le ${escapeHtml(input.dueDate.toLocaleDateString("fr-FR"))}.</p>`,
+      )} arrive à échéance le ${escapeHtml(input.dueDate.toLocaleDateString("fr-FR", { timeZone: "UTC" }))}.</p>`,
       { href: appUrl("/dashboard/entreprise"), label: "Voir mon calendrier" }
     )
   )

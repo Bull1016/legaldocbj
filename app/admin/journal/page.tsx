@@ -7,6 +7,7 @@ import { PAGE_SIZE, adminGetAuditLogs } from "@/lib/admin-queries"
 import { auditActionLabel } from "@/lib/audit-labels"
 import { getAdminPageUser } from "@/lib/authz"
 import { ROLE_LABELS, type Role } from "@/lib/roles"
+import { APP_TIME_ZONE } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -69,7 +70,7 @@ export default async function AuditLogPage({
               {rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell className="whitespace-nowrap pl-6 text-xs text-muted-foreground">
-                    {row.createdAt.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "medium" })}
+                    {row.createdAt.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "medium", timeZone: APP_TIME_ZONE })}
                   </TableCell>
                   <TableCell className="text-sm">
                     <span className="font-medium">{row.actorName ?? row.actorId}</span>

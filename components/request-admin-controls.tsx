@@ -116,7 +116,7 @@ export function RequestAdminControls({
             </Select>
           </div>
           <Button type="submit" disabled={!hydrated || loadingAssign} className="w-full">
-            {loadingAssign ? "Mise à jour..." : "Enregistrer l'assignation"}
+            {loadingAssign ? "Mise à jour…" : "Enregistrer l'assignation"}
           </Button>
         </form>
       </div>
@@ -186,7 +186,7 @@ export function RequestAdminControls({
               }
               className="w-full"
             >
-              {loadingStatus ? "Enregistrement..." : "Mettre à jour le statut"}
+              {loadingStatus ? "Enregistrement…" : "Mettre à jour le statut"}
             </Button>
           </form>
         )}

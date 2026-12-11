@@ -12,6 +12,7 @@ import { PAGE_SIZE, adminCountUsers, adminGetUsers } from "@/lib/admin-queries"
 import { Pagination, parsePage } from "@/components/pagination"
 import { UserRoleSelect } from "@/components/user-role-select"
 import { Users } from "lucide-react"
+import { formatDate } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -65,7 +66,7 @@ export default async function AdminUsersPage({
                     {u.email}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {new Date(u.createdAt).toLocaleDateString("fr-FR")}
+                    {formatDate(u.createdAt)}
                   </TableCell>
                   <TableCell>
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground bg-muted px-2 py-0.5 rounded">

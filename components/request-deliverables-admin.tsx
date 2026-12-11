@@ -1,6 +1,7 @@
 "use client"
 
 import { useRef, useState } from "react"
+import { useConfirm } from "@/components/confirm-dialog"
 import { useRouter } from "next/navigation"
 import { upload } from "@vercel/blob/client"
 import { toast } from "sonner"
@@ -11,6 +12,7 @@ import { Label } from "@/components/ui/label"
 import { addDeliverableAction, archiveDeliverableAction } from "@/app/actions/deliverables"
 import { useHydrated } from "@/lib/use-hydrated"
 import { formatFileSize } from "@/lib/utils"
+import { formatDate, formatDateTime } from "@/lib/format"
 
 export type AdminDeliverable = {
   id: string
@@ -49,6 +51,7 @@ export function RequestDeliverablesAdmin({
   const [file, setFile] = useState<File | null>(null)
   const [sending, setSending] = useState(false)
   const [archiving, setArchiving] = useState<string | null>(null)
+  const [confirm, confirmDialog] = useConfirm()
 
   const active = deliverables.filter((d) => !d.archivedAt)
   const archived = deliverables.filter((d) => d.archivedAt)
@@ -97,7 +100,13 @@ export function RequestDeliverablesAdmin({
   }
 
   async function handleArchive(deliverable: AdminDeliverable) {
-    if (!window.confirm(`Retirer « ${deliverable.label} » ? Le client ne pourra plus le télécharger.`)) return
+    const ok = await confirm({
+      title: `Retirer « ${deliverable.label} » ?`,
+      description: "Le client ne pourra plus le télécharger.",
+      confirmLabel: "Retirer le document",
+      destructive: true,
+    })
+    if (!ok) return
     setArchiving(deliverable.id)
     try {
       const result = await archiveDeliverableAction(deliverable.id)
@@ -116,6 +125,7 @@ export function RequestDeliverablesAdmin({
 
   return (
     <div className="rounded-xl border border-border bg-card p-5">
+      {confirmDialog}
       <h3 className="font-serif text-lg font-semibold mb-3 flex items-center gap-2">
         <FileCheck2 className="h-5 w-5 text-primary" aria-hidden="true" /> Documents à livrer
       </h3>
@@ -131,7 +141,7 @@ export function RequestDeliverablesAdmin({
                 {d.fileName} · {formatFileSize(d.size)}
               </p>
               <p className="text-xs text-muted-foreground">
-                Déposé le {new Date(d.createdAt).toLocaleString("fr-FR")}
+                Déposé le {formatDateTime(d.createdAt)}
                 {d.uploadedByName ? ` par ${d.uploadedByName}` : ""}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -166,7 +176,7 @@ export function RequestDeliverablesAdmin({
                 <a href={`/api/documents/${d.id}`} className="hover:underline">
                   {d.label}
                 </a>{" "}
-                — retiré le {new Date(d.archivedAt as Date).toLocaleDateString("fr-FR")}
+                — retiré le {formatDate(d.archivedAt as Date)}
               </li>
             ))}
           </ul>

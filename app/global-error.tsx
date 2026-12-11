@@ -13,7 +13,7 @@ export default function GlobalError({
   return (
     <html lang="fr">
       <body className="bg-background font-sans text-foreground antialiased">
-        <main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4 text-center">
+        <main id="contenu" className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4 text-center">
           <h1 className="text-2xl font-semibold">LegalDoc BJ est momentanément indisponible</h1>
           <p className="max-w-md text-sm text-muted-foreground">
             Une erreur inattendue s&apos;est produite. Réessayez dans quelques instants.

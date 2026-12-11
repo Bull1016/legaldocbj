@@ -74,7 +74,7 @@ export default async function PaymentCheckoutPage({
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="container mx-auto max-w-xl flex-1 px-4 py-12">
+      <main id="contenu" className="container mx-auto max-w-xl flex-1 px-4 py-12">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-xl">
@@ -90,7 +90,7 @@ export default async function PaymentCheckoutPage({
                 <p className="text-sm text-muted-foreground">Objet</p>
                 <p className="font-semibold">{label}</p>
               </div>
-              <p className="text-xl font-bold">{formatPrice(payRecord.amount)}</p>
+              <p className="tabular-nums text-xl font-bold">{formatPrice(payRecord.amount)}</p>
             </div>
 
             {payRecord.status === "approved" ? (

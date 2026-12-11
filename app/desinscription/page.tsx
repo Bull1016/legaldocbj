@@ -19,7 +19,7 @@ export default async function UnsubscribePage({
   return (
     <div className="flex min-h-dvh flex-col">
       <SiteHeader />
-      <main className="mx-auto flex w-full max-w-lg flex-1 items-center px-4 py-12">
+      <main id="contenu" className="mx-auto flex w-full max-w-lg flex-1 items-center px-4 py-12">
         <Card className="w-full p-8 text-center">
           {fait ? (
             <>

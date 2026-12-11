@@ -72,7 +72,7 @@ export default function FaqPage() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="container mx-auto max-w-3xl flex-1 px-4 py-10">
+      <main id="contenu" className="container mx-auto max-w-3xl flex-1 px-4 py-10">
         <div className="mb-8 text-center">
           <span className="mb-3 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
             <HelpCircle className="h-4 w-4" aria-hidden="true" /> FAQ guidée

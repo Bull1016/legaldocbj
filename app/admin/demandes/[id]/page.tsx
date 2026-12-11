@@ -18,6 +18,7 @@ import { RequestDeliverablesAdmin } from "@/components/request-deliverables-admi
 import { RequestMessages } from "@/components/request-messages"
 import { canMessageOnStatus } from "@/lib/messages"
 import { PricingBreakdown } from "@/components/pricing-breakdown"
+import { formatDate, formatDateTime, formatTime } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -59,7 +60,7 @@ export default async function AdminRequestDetailPage({
               {documentType?.name ?? "Démarche"}
             </h2>
             <p className="text-sm text-muted-foreground font-mono mt-1">
-              Référence : {req.reference} · Créée le {new Date(req.createdAt).toLocaleDateString("fr-FR")} à {new Date(req.createdAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+              Référence : {req.reference} · Créée le {formatDate(req.createdAt)} à {formatTime(req.createdAt)}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -141,7 +142,7 @@ export default async function AdminRequestDetailPage({
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Inscrit le</p>
-                  <p className="text-foreground mt-0.5">{new Date(client.createdAt).toLocaleDateString("fr-FR")}</p>
+                  <p className="text-foreground mt-0.5">{formatDate(client.createdAt)}</p>
                 </div>
               </div>
             ) : (
@@ -213,7 +214,7 @@ export default async function AdminRequestDetailPage({
                   <li key={e.id} className="mb-4 ml-4">
                     <div className="absolute w-2.5 h-2.5 bg-primary rounded-full -left-[5.5px] mt-1.5 border border-white" />
                     <time className="mb-1 text-[10px] font-normal leading-none text-muted-foreground block">
-                      {new Date(e.createdAt).toLocaleString("fr-FR")}
+                      {formatDateTime(e.createdAt)}
                     </time>
                     <p className="text-sm font-semibold text-foreground">
                       {e.message ?? e.type}

@@ -15,7 +15,7 @@ export default async function AccountDeletionPage({ searchParams }: { searchPara
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="container mx-auto max-w-xl flex-1 px-4 py-10">
+      <main id="contenu" className="container mx-auto max-w-xl flex-1 px-4 py-10">
         <h1 className="font-serif text-3xl font-semibold">Suppression du compte</h1>
         <Card className="mt-6 space-y-4 p-6">
           {jeton ? (

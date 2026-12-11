@@ -11,6 +11,7 @@ import { Markdown } from "@/components/markdown"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { JsonLd } from "@/components/json-ld"
 import { articleJsonLd } from "@/lib/seo"
+import { formatDate } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -57,7 +58,7 @@ export default async function ResourceArticlePage({ params }: { params: Promise<
     <div className="flex min-h-screen flex-col bg-background">
       <JsonLd data={articleJsonLd(article)} />
       <SiteHeader />
-      <main className="container mx-auto max-w-4xl flex-1 px-4 py-12">
+      <main id="contenu" className="container mx-auto max-w-4xl flex-1 px-4 py-12">
         <Link
           href="/ressources"
           className="mb-6 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -72,7 +73,7 @@ export default async function ResourceArticlePage({ params }: { params: Promise<
                 <Tag className="h-3.5 w-3.5" aria-hidden="true" /> {article.category}
               </span>
               <span className="flex items-center gap-1 text-sidebar-foreground/70">
-                <Calendar className="h-3.5 w-3.5" aria-hidden="true" /> {article.createdAt.toLocaleDateString("fr-FR")}
+                <Calendar className="h-3.5 w-3.5" aria-hidden="true" /> {formatDate(article.createdAt)}
               </span>
             </div>
             <CardTitle className="text-2xl font-extrabold leading-tight md:text-3xl">{article.title}</CardTitle>

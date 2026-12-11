@@ -78,7 +78,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
 
   if (verificationSent) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
+      <main id="contenu" className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
         <Link href="/" className="mb-6" aria-label="Accueil">
           <Logo className="text-xl" />
         </Link>
@@ -93,13 +93,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
             Retour à la connexion
           </Link>
         </Card>
-      </div>
+      </main>
     )
   }
 
   if (twoFactorRequired) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
+      <main id="contenu" className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
         <Link href="/" className="mb-6" aria-label="Accueil">
           <Logo className="text-xl" />
         </Link>
@@ -154,12 +154,12 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
             {useBackupCode ? "Utiliser mon application d'authentification" : "Utiliser un code de secours"}
           </button>
         </Card>
-      </div>
+      </main>
     )
   }
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
+    <main id="contenu" className="flex min-h-dvh flex-col items-center justify-center bg-card/40 px-4 py-10">
       <Link href="/" className="mb-6" aria-label="Accueil">
         <Logo className="text-xl" />
       </Link>
@@ -239,6 +239,6 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           </Link>
         </p>
       </Card>
-    </div>
+    </main>
   )
 }

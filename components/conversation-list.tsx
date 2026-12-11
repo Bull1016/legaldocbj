@@ -3,6 +3,7 @@ import { MessageSquare } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/status-badge"
 import { cn } from "@/lib/utils"
+import { formatDateTime } from "@/lib/format"
 
 export type ConversationItem = {
   /** UUID public de la demande. */
@@ -54,7 +55,7 @@ export function ConversationList({
             </p>
             <p className="text-xs text-muted-foreground">
               Réf. {c.reference} · {c.messageCount} message{c.messageCount > 1 ? "s" : ""} · dernier le{" "}
-              {c.lastMessageAt.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}
+              {formatDateTime(c.lastMessageAt)}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
