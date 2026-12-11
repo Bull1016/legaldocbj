@@ -4,6 +4,8 @@ export interface EmailOptions {
   to: string
   subject: string
   html: string
+  /** En-têtes supplémentaires (ex. List-Unsubscribe). */
+  headers?: Record<string, string>
 }
 
 // Extrait « name : message » de la réponse d'erreur JSON de Resend (tronqué).
@@ -20,7 +22,7 @@ export function describeResendError(body: string): string {
   return reason.slice(0, 300)
 }
 
-export async function sendEmail({ to, subject, html }: EmailOptions) {
+export async function sendEmail({ to, subject, html, headers }: EmailOptions) {
   const resendApiKey = process.env.RESEND_API_KEY
 
   if (resendApiKey) {
@@ -39,6 +41,7 @@ export async function sendEmail({ to, subject, html }: EmailOptions) {
           to: [to],
           subject,
           html,
+          ...(headers ? { headers } : {}),
         }),
         signal: controller.signal,
       })

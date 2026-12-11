@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import QRCode from "qrcode"
@@ -43,6 +44,7 @@ export function TwoFactorSettings({
   const [password, setPassword] = useState("")
   const [code, setCode] = useState("")
   const [loading, setLoading] = useState(false)
+  const hydrated = useHydrated()
   const [setup, setSetup] = useState<Setup | null>(null)
   const [newCodes, setNewCodes] = useState<string[] | null>(null)
 
@@ -129,7 +131,7 @@ export function TwoFactorSettings({
               Générer de nouveaux codes de secours
             </Button>
             {canDisable && (
-              <Button type="submit" variant="destructive" disabled={loading || !password}>
+              <Button type="submit" variant="destructive" disabled={!hydrated || loading || !password}>
                 Désactiver
               </Button>
             )}
@@ -170,7 +172,7 @@ export function TwoFactorSettings({
               required
             />
           </div>
-          <Button type="submit" disabled={loading || code.length !== 6}>
+          <Button type="submit" disabled={!hydrated || loading || code.length !== 6}>
             {loading ? "Vérification…" : "Activer"}
           </Button>
         </form>
@@ -194,7 +196,7 @@ export function TwoFactorSettings({
           required
         />
       </div>
-      <Button type="submit" disabled={loading || !password}>
+      <Button type="submit" disabled={!hydrated || loading || !password}>
         {loading ? "Préparation…" : "Configurer la vérification en deux étapes"}
       </Button>
     </form>

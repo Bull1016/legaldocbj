@@ -3,8 +3,10 @@ import "server-only"
 import { db } from "@/lib/db"
 import { documentType, payment, request, requestEvent, subscription, user } from "@/lib/db/schema"
 import { createAuditLog } from "@/lib/audit"
+import { issueInvoiceForPayment } from "@/lib/invoices"
 import { logger } from "@/lib/logger"
 import { notifyPaymentConfirmed } from "@/lib/notifications"
+import { statusAfterQuestionnaire } from "@/lib/request-documents"
 import { SUBSCRIPTION_PERIOD_DAYS, addDays } from "@/lib/plans"
 import { eq, and, desc, ne, sql } from "drizzle-orm"
 
@@ -353,6 +355,18 @@ export async function markPaymentFailed(reference: string, status: "declined" | 
   })
 }
 
+/** Paiement approuvé dont le montant ne correspond pas au total figé de la demande. */
+export class PaymentAmountMismatchError extends Error {
+  constructor(
+    readonly reference: string,
+    readonly paidAmount: number,
+    readonly expectedAmount: number
+  ) {
+    super(`Le montant payé (${paidAmount} XOF) ne correspond pas au total de la demande (${expectedAmount} XOF)`)
+    this.name = "PaymentAmountMismatchError"
+  }
+}
+
 export async function processPaymentSuccess({
   reference,
   transactionId,
@@ -379,8 +393,18 @@ export async function processPaymentSuccess({
       return { alreadyApproved: true as const, payment: existingPayment }
     }
 
+    // Lot D : le montant payé doit être le total figé sur la demande. Sinon (ex. lien de
+    // paiement d'une ancienne sélection payé après un changement d'option), on ne valide
+    // pas : l'erreur remonte au webhook, qui alerte l'exploitation.
+    const [req] = existingPayment.requestId
+      ? await tx.select().from(request).where(eq(request.id, existingPayment.requestId)).for("update")
+      : []
+    if (req && req.paymentStatus !== "paid" && existingPayment.amount !== req.totalAmount) {
+      throw new PaymentAmountMismatchError(reference, existingPayment.amount, req.totalAmount)
+    }
+
     const now = new Date()
-    await tx
+    const [approvedPayment] = await tx
       .update(payment)
       .set({
         status: "approved",
@@ -389,24 +413,31 @@ export async function processPaymentSuccess({
         updatedAt: now,
       })
       .where(eq(payment.id, existingPayment.id))
+      .returning()
 
     let requestPublicId: string | null = null
+    let awaitingDocuments = false
     if (existingPayment.requestId) {
-      const [req] = await tx.select().from(request).where(eq(request.id, existingPayment.requestId)).for("update")
       if (req) {
         requestPublicId = req.publicId
-        // Paiement à la soumission : un brouillon payé part chez les agents.
-        const submitNow = req.status === "draft"
+        // Paiement à la soumission : un brouillon payé part chez les agents, ou attend
+        // d'abord les pièces justificatives obligatoires (décision D1).
+        const nextStatus = req.status === "draft" ? await statusAfterQuestionnaire(tx, req.id, req.documentTypeId) : null
+        awaitingDocuments = nextStatus === "awaiting_documents"
         await tx
           .update(request)
-          .set({ paymentStatus: "paid", ...(submitNow ? { status: "submitted" } : {}), updatedAt: now })
+          .set({ paymentStatus: "paid", ...(nextStatus ? { status: nextStatus } : {}), updatedAt: now })
           .where(eq(request.id, req.id))
         await tx.insert(requestEvent).values({
           requestId: req.id,
           actorId: existingPayment.userId,
           actorName: null,
-          type: submitNow ? "submitted" : "paid",
-          message: submitNow ? "Paiement reçu, demande soumise" : "Paiement reçu",
+          type: nextStatus ?? "paid",
+          message: awaitingDocuments
+            ? "Paiement reçu, pièces justificatives attendues"
+            : nextStatus
+              ? "Paiement reçu, demande soumise"
+              : "Paiement reçu",
         })
       }
     }
@@ -440,6 +471,9 @@ export async function processPaymentSuccess({
       }
     }
 
+    // Reçu émis dans la même transaction : pas de paiement approuvé sans reçu.
+    const issued = await issueInvoiceForPayment(tx, approvedPayment, now)
+
     await createAuditLog(
       {
         actorId: existingPayment.userId,
@@ -447,12 +481,17 @@ export async function processPaymentSuccess({
         action: "PAYMENT_APPROVED",
         entityType: "payment",
         entityId: existingPayment.id,
-        details: { reference, amount: existingPayment.amount, previousStatus: existingPayment.status },
+        details: {
+          reference,
+          amount: existingPayment.amount,
+          previousStatus: existingPayment.status,
+          invoiceNumber: issued.number,
+        },
       },
       tx
     )
 
-    return { alreadyApproved: false as const, payment: existingPayment, requestPublicId }
+    return { alreadyApproved: false as const, payment: existingPayment, requestPublicId, awaitingDocuments }
   })
 
   if (outcome.alreadyApproved) {
@@ -466,7 +505,10 @@ export async function processPaymentSuccess({
       reference,
       amount: outcome.payment.amount,
       // Lien de l'e-mail : UUID public de la demande, jamais l'id interne.
-      path: outcome.requestPublicId ? `/dashboard/demandes/${outcome.requestPublicId}` : "/dashboard/abonnement",
+      path: outcome.requestPublicId
+        ? `/dashboard/demandes/${outcome.requestPublicId}${outcome.awaitingDocuments ? "/pieces" : ""}`
+        : "/dashboard/abonnement",
+      documentsRequired: outcome.awaitingDocuments,
     })
   }
 
@@ -479,20 +521,30 @@ export async function startRequestPayment(input: {
   user: { id: string; email: string; name: string }
 }) {
   const [row] = await db
-    .select({ id: request.id, reference: request.reference, price: documentType.price, name: documentType.name })
+    .select({
+      id: request.id,
+      reference: request.reference,
+      totalAmount: request.totalAmount,
+      pricing: request.pricing,
+      name: documentType.name,
+    })
     .from(request)
     .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
     .where(and(eq(request.id, input.requestId), eq(request.userId, input.user.id)))
     .limit(1)
   if (!row) return { success: false as const, error: "Demande introuvable" }
+  // Montant = total figé sur la demande (formule + options + frais légaux, lot D), jamais
+  // le prix d'appel de la démarche. Un total modifié annule le paiement en attente.
+  if (row.totalAmount <= 0) return { success: false as const, error: "Cette demande n'a rien à payer" }
 
+  const offer = row.pricing?.offer.name
   return createFedaPayTransaction({
     userId: input.user.id,
     userEmail: input.user.email,
     userName: input.user.name,
     target: { requestId: row.id },
-    amount: row.price,
-    description: `LegalDoc BJ - ${row.name} (${row.reference})`,
+    amount: row.totalAmount,
+    description: `LegalDoc BJ - ${row.name}${offer ? `, formule ${offer}` : ""} (${row.reference})`,
   })
 }
 

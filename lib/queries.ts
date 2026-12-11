@@ -1,9 +1,20 @@
+import { listRequestMessages } from "@/lib/messages"
 import { db } from "@/lib/db"
+import { loadFormDefinition } from "@/lib/questionnaire"
 import "server-only"
+import { cache } from "react"
 
-import { company, documentType, documentField, legalAdvice, obligation, payment, request, requestEvent, requestValue, subscription } from "@/lib/db/schema"
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm"
+import { company, documentType, invoice, legalAdvice, obligation, payment, request, requestDeliverable, requestEvent, requestValue, subscription } from "@/lib/db/schema"
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm"
 import { requireUser } from "@/lib/session"
+
+// Colonnes d'un reçu dans les listes : UUID public, jamais l'id interne.
+const invoiceListColumns = {
+  id: invoice.publicId,
+  number: invoice.number,
+  total: invoice.total,
+  issuedAt: invoice.issuedAt,
+}
 
 // Public: list active document types (the service catalogue).
 export async function getActiveDocumentTypes() {
@@ -11,26 +22,18 @@ export async function getActiveDocumentTypes() {
     .select()
     .from(documentType)
     .where(eq(documentType.active, true))
-    .orderBy(asc(documentType.name))
+    .orderBy(asc(documentType.sortOrder), asc(documentType.name))
 }
 
-export async function getDocumentTypeBySlug(slug: string) {
+// Mis en cache pour la requête : generateMetadata et la page lisent la même démarche.
+export const getDocumentTypeBySlug = cache(async (slug: string) => {
   const rows = await db
     .select()
     .from(documentType)
     .where(and(eq(documentType.slug, slug), eq(documentType.active, true)))
     .limit(1)
   return rows[0] ?? null
-}
-
-// Champs actifs (non archivés) d'une démarche, pour le formulaire client.
-export async function getFieldsForDocumentType(documentTypeId: number) {
-  return db
-    .select()
-    .from(documentField)
-    .where(and(eq(documentField.documentTypeId, documentTypeId), eq(documentField.archived, false)))
-    .orderBy(asc(documentField.sortOrder), asc(documentField.id))
-}
+})
 
 // List the current user's requests with the document type name.
 export async function getMyRequests() {
@@ -62,19 +65,33 @@ export async function getMyRequestDetail(publicId: string) {
   if (!req) return null
   const id = req.id
 
-  const [[docType], values, events, fields] = await Promise.all([
+  const [[docType], values, events, definition, deliverables, invoices, messages] = await Promise.all([
     db.select().from(documentType).where(eq(documentType.id, req.documentTypeId)).limit(1),
     db.select().from(requestValue).where(eq(requestValue.requestId, id)),
     db.select().from(requestEvent).where(eq(requestEvent.requestId, id)).orderBy(desc(requestEvent.createdAt), desc(requestEvent.id)),
     // Archivés compris : l'historique garde ses libellés.
+    loadFormDefinition(req.documentTypeId, { activeOnly: false }),
+    // Documents finaux non retirés ; jamais l'URL du blob.
     db
-      .select()
-      .from(documentField)
-      .where(eq(documentField.documentTypeId, req.documentTypeId))
-      .orderBy(asc(documentField.sortOrder), asc(documentField.id)),
+      .select({
+        id: requestDeliverable.publicId,
+        label: requestDeliverable.label,
+        fileName: requestDeliverable.fileName,
+        size: requestDeliverable.size,
+        createdAt: requestDeliverable.createdAt,
+      })
+      .from(requestDeliverable)
+      .where(and(eq(requestDeliverable.requestId, id), isNull(requestDeliverable.archivedAt)))
+      .orderBy(asc(requestDeliverable.createdAt), asc(requestDeliverable.id)),
+    db
+      .select(invoiceListColumns)
+      .from(invoice)
+      .where(and(eq(invoice.requestId, id), eq(invoice.userId, user.id)))
+      .orderBy(desc(invoice.issuedAt)),
+    listRequestMessages(id),
   ])
 
-  return { request: req, documentType: docType, values, events, fields }
+  return { request: req, documentType: docType, values, events, definition, deliverables, invoices, messages }
 }
 
 export async function getMyLegalAdvice() {
@@ -102,6 +119,19 @@ export async function getMyLegalAdviceDetail(publicId: string) {
     .where(and(eq(legalAdvice.publicId, publicId), eq(legalAdvice.userId, user.id)))
     .limit(1)
   return row ?? null
+}
+
+/** Reçus de l'utilisateur connecté (démarches et abonnements), du plus récent au plus ancien. */
+export async function getMyInvoices() {
+  const user = await requireUser()
+  const rows = await db
+    .select({ ...invoiceListColumns, lines: invoice.lines, requestPublicId: request.publicId })
+    .from(invoice)
+    .leftJoin(request, eq(request.id, invoice.requestId))
+    .where(eq(invoice.userId, user.id))
+    .orderBy(desc(invoice.issuedAt))
+    .limit(50)
+  return rows.map(({ lines, ...row }) => ({ ...row, label: lines[0]?.label ?? "Paiement" }))
 }
 
 /** Abonnement courant (actif, sinon en attente) et historique des paiements. */

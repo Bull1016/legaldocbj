@@ -3,6 +3,8 @@
 // aucun appel serveur n'est nécessaire. Les bibliothèques sont chargées à la
 // demande (import dynamique) pour ne pas alourdir la page.
 
+import { parseActTemplate, renderActNodes, type ActScope } from "@/lib/act-template"
+
 export type TemplateFormat = "pdf" | "docx"
 
 export const TEMPLATE_FORMATS: Record<TemplateFormat, { label: string; extension: string; mime: string }> = {
@@ -14,13 +16,29 @@ export const TEMPLATE_FORMATS: Record<TemplateFormat, { label: string; extension
   },
 }
 
-/** Remplace les marqueurs {{clé}} par les valeurs saisies (ou le libellé entre crochets) et {{date}}. */
+/**
+ * Remplace les marqueurs {{clé}} par les valeurs saisies (ou le libellé entre crochets) et
+ * {{date}}. Utilise le moteur des actes (`lib/act-template.ts`) : conditions {{#clé}} …
+ * {{/clé}} comprises ; un marqueur inconnu est laissé tel quel.
+ */
 export function fillTemplate(
   text: string,
   fields: { key: string; label: string }[],
   values: Record<string, string>,
   date: Date = new Date()
 ): string {
+  const parsed = parseActTemplate(text)
+  if (parsed.ok) {
+    const scope: ActScope = {}
+    const labels: Record<string, string> = {}
+    for (const field of fields) {
+      const value = values[field.key]?.trim() ?? ""
+      scope[field.key] = { raw: value, text: value }
+      labels[field.key] = field.label
+    }
+    return renderActNodes(parsed.nodes, scope, { labels, date, keepUnknown: true }).text
+  }
+  // Modèle mal formé (section non fermée…) : simple remplacement, comme avant le lot E.
   let filled = text
   for (const field of fields) {
     filled = filled.replaceAll(`{{${field.key}}}`, values[field.key]?.trim() || `[${field.label}]`)

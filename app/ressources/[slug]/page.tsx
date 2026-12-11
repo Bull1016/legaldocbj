@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { cache } from "react"
 import { and, eq, isNull } from "drizzle-orm"
 import { ArrowLeft, Calendar, Tag } from "lucide-react"
 import { db } from "@/lib/db"
@@ -8,10 +9,13 @@ import { resourceArticle } from "@/lib/db/schema"
 import { SiteHeader } from "@/components/site-header"
 import { Markdown } from "@/components/markdown"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { JsonLd } from "@/components/json-ld"
+import { articleJsonLd } from "@/lib/seo"
 
 export const dynamic = "force-dynamic"
 
-async function getArticle(slug: string) {
+// Mis en cache pour la requête : generateMetadata et la page lisent le même article.
+const getArticle = cache(async (slug: string) => {
   const [article] = await db
     .select()
     .from(resourceArticle)
@@ -25,11 +29,24 @@ async function getArticle(slug: string) {
     )
     .limit(1)
   return article ?? null
-}
+})
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const article = await getArticle((await params).slug)
-  return article ? { title: `${article.title} — LegalDoc BJ`, description: article.summary ?? undefined } : {}
+  if (!article) return { title: "Article introuvable", robots: { index: false } }
+  return {
+    title: article.title,
+    description: article.summary ?? undefined,
+    alternates: { canonical: `/ressources/${article.slug}` },
+    openGraph: {
+      type: "article",
+      title: article.title,
+      description: article.summary ?? undefined,
+      url: `/ressources/${article.slug}`,
+      publishedTime: article.createdAt.toISOString(),
+      modifiedTime: article.updatedAt.toISOString(),
+    },
+  }
 }
 
 export default async function ResourceArticlePage({ params }: { params: Promise<{ slug: string }> }) {
@@ -38,6 +55,7 @@ export default async function ResourceArticlePage({ params }: { params: Promise<
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
+      <JsonLd data={articleJsonLd(article)} />
       <SiteHeader />
       <main className="container mx-auto max-w-4xl flex-1 px-4 py-12">
         <Link

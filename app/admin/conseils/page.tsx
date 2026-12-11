@@ -3,6 +3,7 @@ import { MessagesSquare } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { LegalAdviceBadge } from "@/components/legal-advice-badge"
+import { PriorityBadge } from "@/components/priority-badge"
 import { Pagination, parsePage } from "@/components/pagination"
 import { PAGE_SIZE, staffGetLegalAdvice } from "@/lib/admin-queries"
 import { getStaffPageUser } from "@/lib/authz"
@@ -72,6 +73,7 @@ export default async function AdminLegalAdvicePage({
                       {row.subject}
                     </Link>
                     <span className="block text-xs text-muted-foreground">{row.category}</span>
+                    {row.priority && <PriorityBadge className="mt-1" />}
                   </TableCell>
                   <TableCell className="text-sm">{row.clientName ?? "—"}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{row.agentName ?? "—"}</TableCell>

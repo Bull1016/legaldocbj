@@ -31,6 +31,7 @@ vi.mock("@/lib/notifications", () => ({
   notifyRequestStatusChanged: vi.fn(async () => undefined),
   notifyLegalAdviceAnswered: vi.fn(async () => undefined),
   notifyPaymentConfirmed: vi.fn(async () => undefined),
+  notifyDeliverableAvailable: vi.fn(async () => undefined),
 }))
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/

@@ -15,6 +15,7 @@ import {
 import type { SessionUser } from "@/lib/session"
 import { isStaff } from "@/lib/roles"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 
 function initials(name: string) {
   return name
@@ -27,13 +28,17 @@ function initials(name: string) {
 }
 
 export function UserMenu({ user }: { user: SessionUser }) {
+  const router = useRouter()
+
   async function handleSignOut() {
     try {
       await authClient.signOut()
     } catch (err) {
       console.error("Erreur lors de la déconnexion:", err)
     } finally {
-      window.location.href = "/"
+      // Retour à l'accueil, puis nouveau rendu serveur sans la session.
+      router.push("/")
+      router.refresh()
     }
   }
 

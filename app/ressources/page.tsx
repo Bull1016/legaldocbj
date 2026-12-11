@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { and, desc, eq, isNull } from "drizzle-orm"
 import { ArrowRight, BookOpen, Calendar, Tag } from "lucide-react"
@@ -7,6 +8,12 @@ import { SiteHeader } from "@/components/site-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 export const dynamic = "force-dynamic"
+
+export const metadata: Metadata = {
+  title: "Guides et ressources juridiques",
+  description: "Guides pratiques sur la création, la gestion et la fiscalité des entreprises au Bénin (droit OHADA).",
+  alternates: { canonical: "/ressources" },
+}
 
 export default async function RessourcesPage() {
   const articles = await db

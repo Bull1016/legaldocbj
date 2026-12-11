@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -28,6 +29,7 @@ export function LegalAdviceControls({
   const router = useRouter()
   const [agentId, setAgentId] = useState(assignedAgentId ?? UNASSIGNED)
   const [response, setResponse] = useState(currentResponse ?? "")
+  const hydrated = useHydrated()
   const [loading, setLoading] = useState<string | null>(null)
   const closed = status === "closed"
   const items = [
@@ -78,7 +80,7 @@ export function LegalAdviceControls({
             ))}
           </SelectContent>
         </Select>
-        <Button type="submit" variant="outline" className="w-full" disabled={loading !== null}>
+        <Button type="submit" variant="outline" className="w-full" disabled={!hydrated || loading !== null}>
           {loading === "assign" ? "Enregistrement…" : "Enregistrer l'assignation"}
         </Button>
       </form>
@@ -101,7 +103,7 @@ export function LegalAdviceControls({
           placeholder="Rédigez une réponse claire, en citant les textes applicables."
         />
         <p className="text-xs text-muted-foreground">Le client est prévenu par e-mail.</p>
-        <Button type="submit" className="w-full" disabled={loading !== null || !response.trim()}>
+        <Button type="submit" className="w-full" disabled={!hydrated || loading !== null || !response.trim()}>
           {loading === "answer" ? "Envoi…" : "Envoyer la réponse"}
         </Button>
       </form>

@@ -171,17 +171,23 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 | Table | Rôle | Utilisée ? |
 |---|---|---|
 | `user`, `session`, `account`, `verification`, `twoFactor` | Better Auth (+ colonne `role` ajoutée sur `user`) | Oui |
-| `document_type` | Démarche du catalogue (nom, slug, prix XOF, actif) | Oui |
-| `document_field` | Champs dynamiques d'une démarche (type, requis, options) | Oui |
+| `document_type` | Démarche du catalogue (nom, slug, prix XOF, actif ; contenu de la page publique et référencement depuis le plan F2) | Oui |
+| `document_field` | Champs dynamiques d'une démarche (type, requis, options ; étape, groupe, condition `visibleIf`, phase, aide à la saisie depuis le plan B) | Oui |
+| `document_step`, `document_field_group` | Étapes du questionnaire et blocs répétables (« Associé 1, 2… ») d'une démarche (ajout 10/12/2026, plan B) | Oui |
 | `request` | Demande d'un client (référence, statut, `paymentStatus`, assignation, `legalHold`) | Oui (`paymentStatus` jamais mis à jour hors webhook, jamais affiché) |
-| `request_value` | Valeurs saisies / fichiers d'une demande | Oui |
+| `request_value` | Valeurs saisies / fichiers d'une demande (`itemIndex` pour les blocs répétables, plan B) | Oui |
 | `request_event` | Historique d'une demande | Oui |
+| `request_deliverable` | Documents finaux livrés au client (ajout 09/12/2026, plan A1) | Oui |
+| `request_message`, `request_message_notification` | Messagerie client ↔ personnel par demande, et dernier e-mail envoyé par destinataire (ajout 09/12/2026, plan A3) | Oui (pièces jointes non utilisées) |
+| `document_type_template`, `request_act` | Modèles d'actes rattachés à une démarche (correspondance marqueur → champ) et actes générés en brouillon sur une demande, publiés comme documents finaux (ajout 10/12/2026, plan E1) | Oui |
+| `testimonial`, `team_member` | Témoignages réels (avec date et preuve du consentement de l'auteur) et équipe de « Qui sommes-nous » (ajout 11/12/2026, plan F3) | Oui |
 | `company` | Sociétés d'un utilisateur | Partiellement (créée automatiquement à la souscription) |
+| `invoice`, `invoice_counter` | Reçus des paiements approuvés, numérotés `LDB-AAAA-NNNNNN` par année (ajout 09/12/2026, plan A2) | Oui |
 | `payment` | Transactions FedaPay | Oui (abonnements uniquement) |
 | `subscription` | Abonnements | Oui (sans gestion d'échéance) |
 | `audit_log` | Journal d'audit | Partiellement (paiement, accès document, cron) |
 | `legal_advice` | Tickets de conseil juridique | Écriture seulement — **aucun écran de traitement** |
-| `legal_template` | Modèles d'actes | **Non utilisée** (modèles codés en dur dans la page) |
+| `legal_template` | Modèles d'actes | Oui (bibliothèque publique ; modèles non publiés servant à la génération des actes, plan E1) |
 | `obligation` | Calendrier des obligations | **Non utilisée** |
 | `resource_article` | Articles | Lecture seulement (pas d'admin) |
 
@@ -208,17 +214,17 @@ Défini dans `lib/db/schema.ts`. Les tables Better Auth gardent des noms de colo
 
 ### 5.2 Démarche client
 1. Le client choisit une démarche (`/dashboard/nouvelle-demande`).
-2. Le formulaire dynamique (`components/request-form.tsx`) téléverse chaque fichier via la server action `uploadFile`, puis appelle `createRequest` en brouillon ou en soumission.
+2. L'assistant en étapes (`components/request-wizard/`, plan B) valide chaque étape avec la logique partagée (`lib/form-logic.ts`, `lib/request-schema.ts`), sauvegarde le brouillon à chaque changement d'étape (`saveDraftStepAction`), téléverse les fichiers via `/api/uploads`, puis appelle `createRequest` / `updateRequest` depuis le récapitulatif ; le serveur revalide tout et ignore les champs masqués.
 3. Les agents traitent la demande dans `/admin/demandes/[id]` (assignation, statut, message).
 4. Le client consulte l'historique et télécharge ses pièces via `/api/documents/[id]`.
 
 ### 5.3 Abonnement et paiement
 1. `/abonnements` → `createSubscriptionPaymentAction(plan)` : verrou consultatif Postgres, création de la société et de l'abonnement `pending`, puis création de la transaction FedaPay **dans la même transaction SQL**.
 2. Redirection vers l'URL FedaPay (ou, en sandbox sans clé, vers la page de simulation `/dashboard/paiement/[ref]?simulated=true`).
-3. Le webhook `/api/webhooks/fedapay` vérifie la signature, le montant, la devise, puis `processPaymentSuccess` passe le paiement en `approved`, active l'abonnement et envoie un e-mail.
+3. Le webhook `/api/webhooks/fedapay` vérifie la signature, le montant, la devise, puis `processPaymentSuccess` passe le paiement en `approved`, active l'abonnement, émet le reçu (`lib/invoices.ts`, même transaction) et envoie un e-mail. Reçu PDF à la demande : `/api/invoices/[id]`.
 
 ### 5.4 Rétention des données (cron quotidien)
-`/api/cron/data-retention` (protégé par `CRON_SECRET`) : supprime les pièces des demandes clôturées depuis 5 ans, anonymise les comptes inactifs depuis 3 ans, supprime les paiements de plus de 10 ans, en respectant `legalHold`. Traite **au plus 500 éléments par catégorie et par jour**.
+`/api/cron/data-retention` (protégé par `CRON_SECRET`) : supprime les pièces, les documents finaux et les messages des demandes clôturées depuis 5 ans, anonymise les comptes inactifs depuis 3 ans, supprime les paiements de plus de 10 ans (et leur reçu, en cascade), en respectant `legalHold`. Traite **au plus 500 éléments par catégorie et par jour**.
 
 ---
 
@@ -355,7 +361,7 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 | Module | État réel | Ce qu'il manque |
 |---|---|---|
 | **Paiement des démarches** | Les démarches ont un prix affiché, `request.paymentStatus` existe, mais **aucun appel à `createFedaPayTransaction` pour une demande**. Les demandes sont traitées sans paiement. | Parcours de paiement à la soumission, affichage du statut de paiement, blocage du traitement tant que non payé |
-| **Abonnements** | Paiement OK, activation OK | Échéance, renouvellement, résiliation, écran « mon abonnement », droits associés au plan |
+| **Abonnements** | Paiement OK, activation OK | Échéance, renouvellement, résiliation, écran « mon abonnement », droits associés au plan *(✅ droits appliqués au lot G : `lib/entitlements.ts`, quota de consultations, formalités incluses, priorité du back-office, promesses alignées dans `lib/plans.ts`)* |
 | **Conseil juridique** | Le formulaire enregistre un ticket `legal_advice` | Aucun écran pour les agents (liste, réponse, statut), aucun écran client pour lire la réponse |
 | **Modèles juridiques** | Modèles **codés en dur** dans `app/modeles-juridiques/page.tsx`, export `.txt` | Utiliser la table `legal_template`, admin des modèles, export PDF/DOCX, modèles payants (`isFree`/`price` inutilisés) |
 | **Assistant** | Correspondance de mots-clés avec un `setTimeout` (`app/assistant/page.tsx:60-95`) | Vrai assistant (LLM) ou renommer en « FAQ guidée » pour ne pas tromper l'utilisateur |
@@ -431,7 +437,7 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 
 | Élément | État | Recommandation |
 |---|---|---|
-| Lint | ✅ ESLint 9 + `eslint-config-next` (Phase 1) | Traiter les 12 avertissements |
+| Lint | ✅ ESLint 9 + `eslint-config-next` (Phase 1) ; ✅ 0 avertissement (lot H) | — |
 | Formatage | Prettier configuré, pas encore appliqué | `pnpm format` dans un commit dédié, puis `lint-staged` |
 | Typecheck | ✅ Vérifié au build + `pnpm typecheck` (Phase 0) | Intégrer à la CI |
 | Tests unitaires | ✅ Vitest (Phase 3) | Vitest : `lib/roles.ts`, `lib/status.ts`, `lib/fedapay.ts` (montants, idempotence), validation webhook |
@@ -524,7 +530,7 @@ Migration `drizzle/0003_phase2-product.sql` : colonnes de suivi (réponses, rés
 
 Dépendances : Vitest 4.1.12 (une version antérieure, dépendance pair de better-auth, apportait 2 vulnérabilités critiques). `pnpm audit --prod` : 1 modérée (esbuild via drizzle-kit, outil de développement).
 
-**Reste ouvert** : 16 avertissements ESLint (imports inutilisés), application de Prettier dans un commit dédié, désactivation avant hydratation à étendre aux autres formulaires, branchement d'un moniteur externe sur `/api/health`, éventuel Sentry.
+**Reste ouvert** : application de Prettier dans un commit dédié, branchement d'un moniteur externe sur `/api/health` (configuration hors code), éventuel Sentry. *(✅ lot H : avertissements ESLint corrigés, `useHydrated()` étendu aux formulaires client restants ; les formulaires serveur — paiement simulé, désinscription — et ceux des boîtes de dialogue n'en ont pas besoin.)*
 
 ---
 

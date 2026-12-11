@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { FolderOpen, Eye, User, Calendar, Tag } from "lucide-react"
+import { FolderOpen, Eye, Receipt } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,6 +14,7 @@ import { PAGE_SIZE, adminCountRequests, adminGetRequests } from "@/lib/admin-que
 import { Pagination, parsePage } from "@/components/pagination"
 import { getStaffPageUser } from "@/lib/authz"
 import { StatusBadge } from "@/components/status-badge"
+import { PriorityBadge } from "@/components/priority-badge"
 
 export const dynamic = "force-dynamic"
 
@@ -56,6 +57,7 @@ export default async function AdminRequestsPage({
                 <TableHead className="font-semibold text-foreground">Client</TableHead>
                 <TableHead className="font-semibold text-foreground">Date de création</TableHead>
                 <TableHead className="font-semibold text-foreground">Statut</TableHead>
+                <TableHead className="font-semibold text-foreground">Reçu</TableHead>
                 <TableHead className="pr-6 text-right font-semibold text-foreground">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -63,7 +65,10 @@ export default async function AdminRequestsPage({
               {requests.map((req) => (
                 <TableRow key={req.id} className="hover:bg-muted/40">
                   <TableCell className="pl-6 font-mono text-xs font-semibold text-muted-foreground">
-                    {req.reference}
+                    <div className="flex flex-col items-start gap-1">
+                      {req.reference}
+                      {req.priority && <PriorityBadge className="font-sans" />}
+                    </div>
                   </TableCell>
                   <TableCell className="font-medium text-foreground">
                     {req.documentTypeName || "Démarche inconnue"}
@@ -83,6 +88,19 @@ export default async function AdminRequestsPage({
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={req.status} />
+                  </TableCell>
+                  <TableCell>
+                    {req.invoiceId ? (
+                      <a
+                        href={`/api/invoices/${req.invoiceId}`}
+                        className="inline-flex items-center gap-1 text-sm text-primary underline underline-offset-2"
+                      >
+                        <Receipt className="h-3.5 w-3.5" aria-hidden="true" /> PDF
+                        <span className="sr-only"> du reçu de la demande {req.reference}</span>
+                      </a>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">—</span>
+                    )}
                   </TableCell>
                   <TableCell className="pr-6 text-right">
                     <Button size="sm" variant="outline" className="gap-1.5 h-8" nativeButton={false} render={<Link href={`/admin/demandes/${req.id}`} />}>

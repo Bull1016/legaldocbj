@@ -6,6 +6,7 @@ import { Logo } from "@/components/brand"
 import { UserMenu } from "@/components/user-menu"
 import { ROLE_LABELS } from "@/lib/roles"
 import { cn } from "@/lib/utils"
+import { NavBadge, useNavBadges } from "@/components/nav-badges"
 import type { SessionUser } from "@/lib/session"
 
 export type NavItem = {
@@ -31,6 +32,7 @@ export function DashboardShell({
   children: React.ReactNode
 }) {
   const pathname = usePathname()
+  const badges = useNavBadges()
 
   return (
     <div className="flex min-h-dvh bg-background">
@@ -61,6 +63,7 @@ export function DashboardShell({
               >
                 {item.icon}
                 {item.label}
+                <NavBadge count={badges[item.href]} label="non lus" />
               </Link>
             )
           })}
@@ -101,6 +104,7 @@ export function DashboardShell({
               >
                 {item.icon}
                 {item.label}
+                <NavBadge count={badges[item.href]} label="non lus" />
               </Link>
             )
           })}

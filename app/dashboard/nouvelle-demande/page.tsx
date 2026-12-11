@@ -1,24 +1,31 @@
 import { redirect } from "next/navigation"
+import { parsePublicId } from "@/lib/public-id"
 import Link from "next/link"
-import { ArrowLeft, LayoutDashboard, FilePlus2 } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { clientNav } from "@/components/client-nav"
 import { ServiceCard } from "@/components/service-card"
-import { RequestForm } from "@/components/request-form"
+import { RequestWizard } from "@/components/request-wizard/request-wizard"
 import { getSessionUser } from "@/lib/session"
-import { getActiveDocumentTypes, getDocumentTypeBySlug, getFieldsForDocumentType, getMyCompanies } from "@/lib/queries"
+import { getActiveDocumentTypes, getDocumentTypeBySlug, getMyCompanies } from "@/lib/queries"
+import { loadFormDefinition } from "@/lib/questionnaire"
+import { getPricingCatalog } from "@/lib/offers"
 import { formatPrice } from "@/lib/status"
 
 
 export default async function NewRequestPage({
   searchParams,
 }: {
-  searchParams: Promise<{ service?: string; forme?: string }>
+  searchParams: Promise<{ service?: string; forme?: string; brouillon?: string }>
 }) {
   const user = await getSessionUser()
   if (!user) redirect("/sign-in?next=/dashboard/nouvelle-demande")
-  const { service, forme } = await searchParams
+  const { service, forme, brouillon } = await searchParams
+  // Brouillon déjà créé par la sauvegarde automatique : reprise sur sa page de modification
+  // (la page vérifie l'appartenance).
+  const draftId = brouillon ? parsePublicId(brouillon) : null
+  if (draftId) redirect(`/dashboard/demandes/${draftId}/modifier`)
   const slug = service ?? (forme ? "creation-entreprise" : undefined)
 
   const selected = slug ? await getDocumentTypeBySlug(slug) : null
@@ -47,18 +54,22 @@ export default async function NewRequestPage({
               )}
               <h2 className="font-serif text-2xl font-semibold text-balance">{selected.name}</h2>
             </div>
-            <span className="text-lg font-semibold">{formatPrice(selected.price)}</span>
+            <span className="text-lg font-semibold">
+              <span className="text-sm font-normal text-muted-foreground">À partir de </span>
+              {formatPrice(selected.price)}
+            </span>
           </div>
           {selected.description && (
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">{selected.description}</p>
           )}
 
-          <Card className="mt-6 max-w-2xl p-6">
+          <Card className="mt-6 max-w-3xl p-6">
             <FormLoader
               userId={user.id}
               documentTypeId={selected.id}
               documentTypePublicId={selected.publicId}
-              price={selected.price} legalForm={forme} />
+              legalForm={forme}
+            />
           </Card>
         </>
       )}
@@ -88,24 +99,31 @@ async function FormLoader({
   userId,
   documentTypeId,
   documentTypePublicId,
-  price,
   legalForm,
 }: {
   userId: string
   documentTypeId: number
   documentTypePublicId: string
-  price: number
   legalForm?: string
 }) {
-  const [fields, { companies }] = await Promise.all([getFieldsForDocumentType(documentTypeId), getMyCompanies()])
+  const [definition, pricing, { companies }] = await Promise.all([
+    loadFormDefinition(documentTypeId),
+    getPricingCatalog(documentTypeId, { userId }),
+    getMyCompanies(),
+  ])
+  // Forme juridique suggérée par le quiz : préremplie si la démarche la propose.
+  const legalFormField = definition.fields.find((f) => f.key === "legal_form" && f.groupId === null)
+  const prefill: Record<string, string> = legalForm && legalFormField?.options?.includes(legalForm) ? { legal_form: legalForm } : {}
   return (
-    <RequestForm
+    <RequestWizard
       userId={userId}
       documentTypeId={documentTypePublicId}
-      price={price}
+      pricing={pricing}
       companies={companies.map((c) => ({ id: c.publicId, name: c.name }))}
-      fields={fields}
-      initialValues={legalForm ? { legal_form: legalForm } : undefined}
+      definition={definition}
+      initialAnswers={{ values: prefill, groups: {} }}
+      // Questionnaire seul : les pièces sont demandées après le paiement (D1).
+      phase="questionnaire"
     />
   )
 }

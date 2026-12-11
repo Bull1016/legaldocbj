@@ -8,6 +8,104 @@
       "when": 1796601118757,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796803347158,
+      "tag": "0001_request_deliverable",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796804385044,
+      "tag": "0002_invoice",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796805777333,
+      "tag": "0003_request_message",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796893169035,
+      "tag": "0004_questionnaire_engine",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796893183242,
+      "tag": "0005_validate_questionnaire_constraints",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796899366423,
+      "tag": "0006_draft_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796899374506,
+      "tag": "0007_validate_request_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796934203573,
+      "tag": "0008_offers_and_fees",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796934219892,
+      "tag": "0009_validate_request_offer",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796941265172,
+      "tag": "0010_act_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796943015415,
+      "tag": "0011_catalog_content",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796973643938,
+      "tag": "0012_plan_entitlements",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796973654365,
+      "tag": "0013_validate_plan_entitlements",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796975068801,
+      "tag": "0014_account_deletion",
+      "breakpoints": true
     }
   ]
 }
