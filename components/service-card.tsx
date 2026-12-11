@@ -17,7 +17,7 @@ type Service = {
 export function ServiceCard({ service, href }: { service: Service; href: string }) {
   return (
     <Link href={href} className="group">
-      <Card className="flex h-full flex-col gap-4 p-6 transition-all hover:border-primary/40 hover:shadow-md">
+      <Card className="flex h-full flex-col gap-4 p-6 transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-md">
         <div className="flex items-start justify-between gap-3">
           <span className="grid h-11 w-11 place-items-center rounded-lg bg-accent text-accent-foreground">
             <FileText className="h-5 w-5" aria-hidden="true" />
@@ -45,7 +45,7 @@ export function ServiceCard({ service, href }: { service: Service; href: string 
           <span className="text-sm font-semibold">
             {/* Prix d'appel : formule la moins chère, frais légaux compris (lot D). */}
             <span className="font-normal text-muted-foreground">Dès </span>
-            {formatPrice(service.price)}
+            <span className="tabular-nums">{formatPrice(service.price)}</span>
           </span>
           <span className="inline-flex items-center gap-1 text-sm font-medium text-primary">
             Commencer

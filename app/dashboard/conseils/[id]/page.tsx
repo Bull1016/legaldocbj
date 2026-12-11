@@ -8,6 +8,7 @@ import { clientNav } from "@/components/client-nav"
 import { LegalAdviceBadge } from "@/components/legal-advice-badge"
 import { getMyLegalAdviceDetail } from "@/lib/queries"
 import { getSessionUser } from "@/lib/session"
+import { formatDate } from "@/lib/format"
 
 export default async function MyLegalAdviceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser()
@@ -29,7 +30,7 @@ export default async function MyLegalAdviceDetailPage({ params }: { params: Prom
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{advice.category}</p>
           <h2 className="font-serif text-2xl font-semibold">{advice.subject}</h2>
-          <p className="text-sm text-muted-foreground">Envoyée le {advice.createdAt.toLocaleDateString("fr-FR")}</p>
+          <p className="text-sm text-muted-foreground">Envoyée le {formatDate(advice.createdAt)}</p>
         </div>
         <LegalAdviceBadge status={advice.status} />
       </div>
@@ -44,7 +45,7 @@ export default async function MyLegalAdviceDetailPage({ params }: { params: Prom
             <>
               <p className="whitespace-pre-wrap text-sm leading-relaxed">{advice.response}</p>
               <p className="mt-4 text-xs text-muted-foreground">
-                Répondu le {advice.answeredAt?.toLocaleDateString("fr-FR")}. Cette réponse est une information juridique
+                Répondu le {formatDate(advice.answeredAt)}. Cette réponse est une information juridique
                 générale fondée sur les éléments fournis.
               </p>
             </>

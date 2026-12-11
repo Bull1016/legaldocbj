@@ -6,6 +6,7 @@ import { db } from "@/lib/db"
 import { resourceArticle } from "@/lib/db/schema"
 import { SiteHeader } from "@/components/site-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { formatDate } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -34,7 +35,7 @@ export default async function RessourcesPage() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="container mx-auto max-w-5xl flex-1 px-4 py-12">
+      <main id="contenu" className="container mx-auto max-w-5xl flex-1 px-4 py-12">
         <div className="mx-auto mb-10 max-w-2xl text-center">
           <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
             <BookOpen className="h-4 w-4" aria-hidden="true" /> Centre de ressources &amp; guides juridiques
@@ -61,7 +62,7 @@ export default async function RessourcesPage() {
                 </CardHeader>
                 <CardContent className="mt-4 flex items-center justify-between border-t border-border px-5 pb-5 pt-4 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" /> {art.createdAt.toLocaleDateString("fr-FR")}
+                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" /> {formatDate(art.createdAt)}
                   </span>
                   <Link href={`/ressources/${art.slug}`} className="flex items-center gap-1 font-bold text-primary hover:underline">
                     Lire la suite <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -64,7 +64,7 @@ export function OfferPicker({
                 <div className="flex-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <span className="font-semibold">{offer.name}</span>
-                    <span className="text-lg font-semibold">{formatPrice(offerTotal(offer))}</span>
+                    <span className="tabular-nums text-lg font-semibold">{formatPrice(offerTotal(offer))}</span>
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {formatPrice(offer.price)} d&apos;honoraires{fees > 0 ? ` + ${formatPrice(fees)} de frais légaux` : ""}
@@ -112,7 +112,7 @@ export function OfferPicker({
               <span className="flex-1">
                 <span className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="font-medium">{option.name}</span>
-                  <span className="text-sm font-semibold">+ {formatPrice(option.price)}</span>
+                  <span className="tabular-nums text-sm font-semibold">+ {formatPrice(option.price)}</span>
                 </span>
                 {option.description && <span className="block text-sm text-muted-foreground">{option.description}</span>}
               </span>

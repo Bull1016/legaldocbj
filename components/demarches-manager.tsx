@@ -266,7 +266,7 @@ export function DemarchesManager({
               <Label htmlFor="demarche-desc">Description longue</Label>
               <Textarea
                 id="demarche-desc"
-                placeholder="Décrivez les critères de cette démarche..."
+                placeholder="Décrivez les critères de cette démarche…"
                 rows={3}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -286,7 +286,7 @@ export function DemarchesManager({
 
             <div className="flex gap-3 pt-2">
               <Button type="submit" disabled={!hydrated || loading} className="gap-1.5">
-                <Save className="h-4 w-4" /> {loading ? "Enregistrement..." : "Sauvegarder"}
+                <Save className="h-4 w-4" /> {loading ? "Enregistrement…" : "Sauvegarder"}
               </Button>
               <Button type="button" variant="outline" onClick={closeForm}>
                 Annuler
@@ -331,7 +331,7 @@ export function DemarchesManager({
                     </span>
                   </TableCell>
                   <TableCell className="font-medium text-foreground">
-                    {formatPrice(item.price)}
+                    <span className="tabular-nums">{formatPrice(item.price)}</span>
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {item.fieldCount === 0 ? (

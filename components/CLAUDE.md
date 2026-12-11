@@ -14,6 +14,10 @@ Chargé quand on touche aux composants. `components/ui` = composants shadcn **Ba
 - Interface entièrement **en français**.
 - Boutons d'envoi des formulaires client : désactivés tant que `useHydrated()` (`lib/use-hydrated.ts`) est faux, sinon soumission HTML native et saisie perdue.
 - Appeler les server actions et lire leur résultat `{ ok, data } | { ok: false, error }`.
+- Dates affichées : `formatDate` / `formatDateTime` / `formatTime` de `lib/format.ts` (heure de Porto-Novo), jamais `toLocaleDateString` sans fuseau. Exception : dates « jour seul » stockées à minuit UTC (échéances, consentements) → `timeZone: "UTC"`.
+- Confirmation d'une action destructive : `ConfirmDialog` (contrôlé, `onConfirm` asynchrone) ou `useConfirm()` (impératif, même fichier), jamais `window.confirm`. Libellé de bouton précis (« Supprimer le brouillon »).
+- Transitions : lister les propriétés (`transition-[border-color,box-shadow]`, `transition-colors`), jamais `transition-all` dans un composant métier. Focus : `focus-visible:`, pas `focus:`.
+- Chaque page a un seul `<main id="contenu">` (cible du lien d'évitement du layout racine). Une page publique reste un Server Component ; seule la partie interactive est un composant client.
 - Articles : Markdown uniquement, jamais de HTML brut. Rendu `markdown.tsx`, saisie WYSIWYG `markdown-editor.tsx` (produit du Markdown).
 
 ## Composants métier notables

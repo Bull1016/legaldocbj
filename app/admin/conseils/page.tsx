@@ -9,6 +9,7 @@ import { PAGE_SIZE, staffGetLegalAdvice } from "@/lib/admin-queries"
 import { getStaffPageUser } from "@/lib/authz"
 import { LEGAL_ADVICE_STATUSES, LEGAL_ADVICE_STATUS_LABELS, type LegalAdviceStatus } from "@/lib/legal-advice"
 import { cn } from "@/lib/utils"
+import { formatDate } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -77,7 +78,7 @@ export default async function AdminLegalAdvicePage({
                   </TableCell>
                   <TableCell className="text-sm">{row.clientName ?? "—"}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{row.agentName ?? "—"}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{row.createdAt.toLocaleDateString("fr-FR")}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{formatDate(row.createdAt)}</TableCell>
                   <TableCell className="pr-6">
                     <LegalAdviceBadge status={row.status} />
                   </TableCell>

@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { markMessagesReadAction, sendRequestMessageAction } from "@/app/actions/messages"
 import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
+import { formatDateTime } from "@/lib/format"
 
 export type RequestMessageItem = {
   id: string
@@ -127,7 +128,7 @@ export function RequestMessages({
                   <p className="mt-1 whitespace-pre-wrap break-words text-sm">{m.body}</p>
                   <p className="mt-1 flex items-center justify-end gap-1 text-[11px] text-muted-foreground">
                     <time dateTime={new Date(m.createdAt).toISOString()}>
-                      {new Date(m.createdAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}
+                      {formatDateTime(m.createdAt)}
                     </time>
                     {mine &&
                       (m.readByOtherSide ? (

@@ -13,11 +13,13 @@ export default function ErrorPage({
   reset: () => void
 }) {
   useEffect(() => {
+    // Exception à la règle « logger.* » : composant client, `logger` est côté serveur. Les erreurs
+    // serveur sont déjà journalisées par `instrumentation.ts` ; celle-ci n'apparaît que dans le navigateur.
     console.error(error)
   }, [error])
 
   return (
-    <main className="flex min-h-[60dvh] flex-col items-center justify-center gap-6 px-4 text-center">
+    <main id="contenu" className="flex min-h-[60dvh] flex-col items-center justify-center gap-6 px-4 text-center">
       <AlertTriangle className="h-12 w-12 text-warning" aria-hidden="true" />
       <div className="space-y-2">
         <h1 className="font-serif text-2xl font-semibold">Une erreur est survenue</h1>

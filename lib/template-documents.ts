@@ -4,6 +4,7 @@
 // demande (import dynamique) pour ne pas alourdir la page.
 
 import { parseActTemplate, renderActNodes, type ActScope } from "@/lib/act-template"
+import { formatDate } from "@/lib/format"
 
 export type TemplateFormat = "pdf" | "docx"
 
@@ -43,7 +44,7 @@ export function fillTemplate(
   for (const field of fields) {
     filled = filled.replaceAll(`{{${field.key}}}`, values[field.key]?.trim() || `[${field.label}]`)
   }
-  return filled.replaceAll("{{date}}", date.toLocaleDateString("fr-FR"))
+  return filled.replaceAll("{{date}}", formatDate(date))
 }
 
 /** Nom de fichier sûr, sans accents ni caractères spéciaux. */

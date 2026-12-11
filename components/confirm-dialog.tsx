@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -77,4 +77,60 @@ export function ConfirmDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+export type ConfirmOptions = {
+  title: string
+  description?: string
+  /** Libellé précis du bouton (« Supprimer le brouillon », pas « OK »). */
+  confirmLabel: string
+  destructive?: boolean
+}
+
+/**
+ * Version impérative de `ConfirmDialog`, pour remplacer `window.confirm` :
+ *
+ * ```tsx
+ * const [confirm, confirmDialog] = useConfirm()
+ * if (!(await confirm({ title: "Supprimer ?", confirmLabel: "Supprimer", destructive: true }))) return
+ * // … et rendre {confirmDialog} dans le JSX.
+ * ```
+ */
+export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, React.ReactNode] {
+  const [options, setOptions] = useState<ConfirmOptions | null>(null)
+  const resolver = useRef<((value: boolean) => void) | null>(null)
+
+  const settle = useCallback((value: boolean) => {
+    resolver.current?.(value)
+    resolver.current = null
+  }, [])
+
+  const confirm = useCallback(
+    (next: ConfirmOptions) => {
+      settle(false)
+      setOptions(next)
+      return new Promise<boolean>((resolve) => {
+        resolver.current = resolve
+      })
+    },
+    [settle],
+  )
+
+  const dialog = (
+    <ConfirmDialog
+      open={options !== null}
+      onOpenChange={(open) => {
+        if (open) return
+        settle(false)
+        setOptions(null)
+      }}
+      title={options?.title}
+      description={options?.description}
+      confirmLabel={options?.confirmLabel}
+      destructive={options?.destructive}
+      onConfirm={() => settle(true)}
+    />
+  )
+
+  return [confirm, dialog]
 }

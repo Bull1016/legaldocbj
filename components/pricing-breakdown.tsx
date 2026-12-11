@@ -38,7 +38,7 @@ export function PricingBreakdown({
       ))}
       <div className="mt-1 flex items-baseline justify-between gap-4 border-t pt-2 font-semibold">
         <dt>Total à payer</dt>
-        <dd>{formatPrice(total)}</dd>
+        <dd className="tabular-nums">{formatPrice(total)}</dd>
       </div>
     </dl>
   )
@@ -51,7 +51,7 @@ function Line({ label, hint, amount }: { label: string; hint?: string; amount: n
         {label}
         {hint && <span className="block text-xs">{hint}</span>}
       </dt>
-      <dd className="whitespace-nowrap">{formatPrice(amount)}</dd>
+      <dd className="tabular-nums whitespace-nowrap">{formatPrice(amount)}</dd>
     </div>
   )
 }

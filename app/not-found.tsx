@@ -5,7 +5,7 @@ import { buttonVariants } from "@/components/ui/button"
 
 export default function NotFound() {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-background px-4 text-center">
+    <main id="contenu" className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-background px-4 text-center">
       <Link href="/" aria-label="Accueil">
         <Logo className="text-xl" />
       </Link>

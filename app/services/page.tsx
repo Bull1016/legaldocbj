@@ -23,7 +23,7 @@ export default async function ServicesCatalogPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <SiteHeader />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-12">
+      <main id="contenu" className="mx-auto w-full max-w-6xl flex-1 px-4 py-12">
         <div className="max-w-2xl">
           <h1 className="font-serif text-4xl font-semibold text-balance">Toutes les démarches</h1>
           <p className="mt-3 leading-relaxed text-muted-foreground">

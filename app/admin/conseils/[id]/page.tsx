@@ -7,6 +7,7 @@ import { LegalAdviceBadge } from "@/components/legal-advice-badge"
 import { LegalAdviceControls } from "@/components/legal-advice-controls"
 import { staffGetLegalAdviceDetail } from "@/lib/admin-queries"
 import { getStaffPageUser } from "@/lib/authz"
+import { formatDateTime } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -32,7 +33,7 @@ export default async function AdminLegalAdviceDetailPage({ params }: { params: P
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{advice.category}</p>
           <h2 className="font-serif text-2xl font-semibold">{advice.subject}</h2>
           <p className="text-sm text-muted-foreground">
-            {client?.name ?? "Client"} · {client?.email} · {advice.createdAt.toLocaleString("fr-FR")}
+            {client?.name ?? "Client"} · {client?.email} · {formatDateTime(advice.createdAt)}
           </p>
         </div>
         <LegalAdviceBadge status={advice.status} />
@@ -48,7 +49,7 @@ export default async function AdminLegalAdviceDetailPage({ params }: { params: P
             <Card className="p-6">
               <h3 className="mb-1 font-serif text-lg font-semibold">Réponse envoyée</h3>
               <p className="mb-3 text-xs text-muted-foreground">
-                {answeredByName ?? "Juriste"} · {advice.answeredAt?.toLocaleString("fr-FR")}
+                {answeredByName ?? "Juriste"} · {formatDateTime(advice.answeredAt)}
               </p>
               <p className="whitespace-pre-wrap text-sm leading-relaxed">{advice.response}</p>
             </Card>

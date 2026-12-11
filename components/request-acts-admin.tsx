@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useConfirm } from "@/components/confirm-dialog"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -19,6 +20,7 @@ import {
 import { remainingMissing } from "@/lib/act-template"
 import type { RequestActMissing } from "@/lib/db/schema"
 import { useHydrated } from "@/lib/use-hydrated"
+import { formatDateTime } from "@/lib/format"
 
 export type AdminAct = {
   id: string
@@ -130,7 +132,7 @@ export function RequestActsAdmin({
           <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
             {published.map((act) => (
               <li key={act.id}>
-                {act.label} — publié le {new Date(act.publishedAt ?? act.updatedAt).toLocaleString("fr-FR")}
+                {act.label} — publié le {formatDateTime(act.publishedAt ?? act.updatedAt)}
               </li>
             ))}
           </ul>
@@ -147,6 +149,7 @@ function ActDraft({ requestId, act, canPublish }: { requestId: string; act: Admi
   const [format, setFormat] = useState<"docx" | "pdf">(act.format)
   const [content, setContent] = useState(act.content)
   const [busy, setBusy] = useState<null | "save" | "publish" | "discard" | "regenerate">(null)
+  const [confirm, confirmDialog] = useConfirm()
 
   const dirty = label !== act.label || format !== act.format || content !== act.content
   const missing = remainingMissing(content, act.missing)
@@ -176,10 +179,21 @@ function ActDraft({ requestId, act, canPublish }: { requestId: string; act: Admi
     if (dirty) return void toast.error("Enregistrez vos modifications avant de publier")
     let allowIncomplete = false
     if (missing.length > 0) {
-      if (!window.confirm(`Il reste ${missing.length} valeur(s) à compléter (${missing.map((m) => m.placeholder).join(", ")}). Publier quand même ?`)) return
+      const ok = await confirm({
+        title: "Publier un acte incomplet ?",
+        description: `Il reste ${missing.length} valeur(s) à compléter : ${missing.map((m) => m.placeholder).join(", ")}.`,
+        confirmLabel: "Publier quand même",
+        destructive: true,
+      })
+      if (!ok) return
       allowIncomplete = true
-    } else if (!window.confirm(`Publier « ${act.label} » ? Le client pourra le télécharger.`)) {
-      return
+    } else {
+      const ok = await confirm({
+        title: `Publier « ${act.label} » ?`,
+        description: "Le client pourra le télécharger.",
+        confirmLabel: "Publier l'acte",
+      })
+      if (!ok) return
     }
     await run("publish", () => publishRequestActAction({ id: act.id, allowIncomplete }), "Acte publié dans les documents à livrer")
   }
@@ -187,12 +201,23 @@ function ActDraft({ requestId, act, canPublish }: { requestId: string; act: Admi
   async function regenerate() {
     const templateLinkId = act.linkId
     if (!templateLinkId) return
-    if (!window.confirm("Régénérer depuis le modèle ? Les modifications de ce brouillon seront perdues.")) return
+    const ok = await confirm({
+      title: "Régénérer depuis le modèle ?",
+      description: "Les modifications de ce brouillon seront perdues.",
+      confirmLabel: "Régénérer",
+      destructive: true,
+    })
+    if (!ok) return
     await run("regenerate", () => generateRequestActsAction({ requestId, templateLinkId, overwrite: true }), "Brouillon régénéré")
   }
 
   async function discard() {
-    if (!window.confirm(`Supprimer le brouillon « ${act.label} » ?`)) return
+    const ok = await confirm({
+      title: `Supprimer le brouillon « ${act.label} » ?`,
+      confirmLabel: "Supprimer le brouillon",
+      destructive: true,
+    })
+    if (!ok) return
     await run("discard", () => discardRequestActAction(act.id), "Brouillon supprimé")
   }
 
@@ -200,6 +225,7 @@ function ActDraft({ requestId, act, canPublish }: { requestId: string; act: Admi
 
   return (
     <li className="rounded-lg border border-border p-3 text-sm">
+      {confirmDialog}
       <details>
         <summary className="cursor-pointer font-medium text-foreground">
           {act.label}
@@ -252,7 +278,7 @@ function ActDraft({ requestId, act, canPublish }: { requestId: string; act: Admi
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Modifié le {new Date(act.updatedAt).toLocaleString("fr-FR")}
+            Modifié le {formatDateTime(act.updatedAt)}
             {act.updatedByName ? ` par ${act.updatedByName}` : ""} ·{" "}
             <a href={`/api/acts/${act.id}?format=docx`} className="inline-flex items-center gap-1 text-primary hover:underline">
               <Download className="h-3 w-3" aria-hidden="true" /> Word

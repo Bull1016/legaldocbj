@@ -2,6 +2,7 @@
 
 import { useHydrated } from "@/lib/use-hydrated"
 import { useState } from "react"
+import { useConfirm } from "@/components/confirm-dialog"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Building2, CalendarClock, Check, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react"
@@ -244,11 +245,13 @@ function ObligationForm({ companyId, onDone }: { companyId: string; onDone: () =
 
 function ObligationRow({ item }: { item: Obligation }) {
   const { busy, run } = useRun()
+  const [confirm, confirmDialog] = useConfirm()
   const due = new Date(item.dueDate)
   const done = item.status === "completed"
   const overdue = !done && item.overdue
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
+      {confirmDialog}
       <div className="min-w-0">
         <p className={cn("font-medium", done && "text-muted-foreground line-through")}>{item.title}</p>
         <p className="text-xs text-muted-foreground">
@@ -278,8 +281,13 @@ function ObligationRow({ item }: { item: Obligation }) {
           variant="ghost"
           disabled={busy}
           aria-label="Supprimer l'échéance"
-          onClick={() => {
-            if (window.confirm(`Supprimer « ${item.title} » ?`)) run(() => deleteObligationAction(item.id), "Échéance supprimée")
+          onClick={async () => {
+            const ok = await confirm({
+              title: `Supprimer « ${item.title} » ?`,
+              confirmLabel: "Supprimer l'échéance",
+              destructive: true,
+            })
+            if (ok) run(() => deleteObligationAction(item.id), "Échéance supprimée")
           }}
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />

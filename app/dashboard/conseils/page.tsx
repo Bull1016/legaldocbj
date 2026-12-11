@@ -8,6 +8,7 @@ import { clientNav } from "@/components/client-nav"
 import { LegalAdviceBadge } from "@/components/legal-advice-badge"
 import { getMyLegalAdvice } from "@/lib/queries"
 import { getSessionUser } from "@/lib/session"
+import { formatDate } from "@/lib/format"
 
 export default async function MyLegalAdvicePage() {
   const user = await getSessionUser()
@@ -41,7 +42,7 @@ export default async function MyLegalAdvicePage() {
               <div className="min-w-0">
                 <p className="truncate font-medium">{q.subject}</p>
                 <p className="text-xs text-muted-foreground">
-                  {q.category} · {q.createdAt.toLocaleDateString("fr-FR")}
+                  {q.category} · {formatDate(q.createdAt)}
                 </p>
               </div>
               <LegalAdviceBadge status={q.status} />

@@ -1,6 +1,7 @@
 "use client"
 
 import { LogOut, ShieldCheck, User as UserIcon } from "lucide-react"
+import { toast } from "sonner"
 import { authClient } from "@/lib/auth-client"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -33,8 +34,8 @@ export function UserMenu({ user }: { user: SessionUser }) {
   async function handleSignOut() {
     try {
       await authClient.signOut()
-    } catch (err) {
-      console.error("Erreur lors de la déconnexion:", err)
+    } catch {
+      toast.error("La déconnexion a échoué. Fermez le navigateur si vous êtes sur un appareil partagé.")
     } finally {
       // Retour à l'accueil, puis nouveau rendu serveur sans la session.
       router.push("/")

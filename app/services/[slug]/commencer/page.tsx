@@ -53,7 +53,7 @@ export default async function StartServicePage({
   return (
     <div className="flex min-h-dvh flex-col">
       <SiteHeader />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10">
+      <main id="contenu" className="mx-auto w-full max-w-3xl flex-1 px-4 py-10">
         <Link
           href={`/services/${service.slug}`}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
@@ -69,7 +69,7 @@ export default async function StartServicePage({
           </div>
           <span className="text-lg font-semibold">
             {pricing.offers.length > 1 && <span className="text-sm font-normal text-muted-foreground">À partir de </span>}
-            {formatPrice(fromPrice)}
+            <span className="tabular-nums">{formatPrice(fromPrice)}</span>
           </span>
         </div>
         <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">

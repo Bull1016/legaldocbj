@@ -42,7 +42,7 @@ export default async function ModelesJuridiquesPage() {
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <SiteHeader />
-      <main className="container mx-auto max-w-6xl flex-1 px-4 py-12">
+      <main id="contenu" className="container mx-auto max-w-6xl flex-1 px-4 py-12">
         {library.length === 0 ? (
           <p className="text-center text-muted-foreground">La bibliothèque de modèles sera bientôt disponible.</p>
         ) : (

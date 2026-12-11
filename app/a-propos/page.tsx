@@ -23,7 +23,7 @@ export default async function AboutPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <SiteHeader />
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-12">
+      <main id="contenu" className="mx-auto w-full max-w-4xl flex-1 px-4 py-12">
         <h1 className="font-serif text-4xl font-semibold text-balance">Qui sommes-nous</h1>
         <p className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">
           LegalDoc BJ accompagne les entrepreneurs et les particuliers dans leurs démarches juridiques et administratives

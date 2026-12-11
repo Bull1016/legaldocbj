@@ -84,7 +84,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
         ]}
       />
       <SiteHeader />
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">
+      <main id="contenu" className="mx-auto w-full max-w-4xl flex-1 px-4 py-10">
         <nav aria-label="Fil d'Ariane" className="text-sm text-muted-foreground">
           <Link href="/services" className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Toutes les démarches
@@ -107,7 +107,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
           </div>
           <div className="text-right">
             {pricing.offers.length > 1 && <div className="text-xs text-muted-foreground">À partir de</div>}
-            <div className="text-2xl font-semibold">{formatPrice(fromPrice)}</div>
+            <div className="tabular-nums text-2xl font-semibold">{formatPrice(fromPrice)}</div>
             <div className="text-xs text-muted-foreground">frais légaux compris</div>
             {service.delayLabel && (
               <div className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
@@ -164,7 +164,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
                     )}
                     <div>
                       <h3 className="font-semibold">{offer.name}</h3>
-                      <p className="text-2xl font-semibold">{formatPrice(offerTotal(offer))}</p>
+                      <p className="tabular-nums text-2xl font-semibold">{formatPrice(offerTotal(offer))}</p>
                       <p className="text-xs text-muted-foreground">
                         {formatPrice(offer.price)} d&apos;honoraires{fees > 0 ? ` + ${formatPrice(fees)} de frais légaux` : ""}
                       </p>

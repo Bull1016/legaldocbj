@@ -101,7 +101,7 @@ export function TemplateLibrary({ templates }: { templates: LibraryTemplate[] })
                     handleSelectTemplate(tmpl)
                   }
                 }}
-                className={`cursor-pointer transition-all border focus:outline-none focus:ring-2 focus:ring-primary ${
+                className={`cursor-pointer transition-[border-color,box-shadow] border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   selectedTemplate.id === tmpl.id
                     ? "border-primary bg-primary/5 ring-1 ring-primary shadow-sm"
                     : "border-border hover:border-muted-foreground/40 bg-card"

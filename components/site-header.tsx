@@ -6,22 +6,36 @@ import { usePathname } from "next/navigation"
 import { Logo } from "@/components/brand"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
-import { Menu } from "lucide-react"
+import { ChevronDown, Menu } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useSession } from "@/lib/auth-client"
 import { UserMenu } from "@/components/user-menu"
 import { WhatsAppButton } from "@/components/whatsapp-button"
+import { ThemeToggle } from "@/components/theme-toggle"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 
-const NAV_LINKS = [
+// Liens principaux, toujours visibles sur grand écran.
+const PRIMARY_LINKS = [
   { href: "/services", label: "Démarches" },
   { href: "/quiz-forme-juridique", label: "Créer mon entreprise" },
+  { href: "/conseil-juridique", label: "Conseil juridique" },
+  { href: "/abonnements", label: "Solutions entreprises" },
+]
+
+// Liens secondaires, regroupés dans le menu « Plus » pour que l'en-tête tienne sur une ligne.
+const MORE_LINKS = [
   { href: "/modeles-juridiques", label: "Modèles d'actes" },
-  { href: "/conseil-juridique", label: "Conseil Juridique" },
   { href: "/simulateur", label: "Simulateur" },
-  { href: "/abonnements", label: "Solutions Entreprises" },
   { href: "/ressources", label: "Ressources" },
   { href: "/faq", label: "FAQ" },
 ]
+
+const NAV_LINKS = [...PRIMARY_LINKS, ...MORE_LINKS]
 
 export function SiteHeader() {
   const pathname = usePathname()
@@ -40,13 +54,16 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4">
-        <Link href="/" aria-label="Accueil LegalDoc BJ">
+        <Link href="/" aria-label="Accueil LegalDoc BJ" className="shrink-0 whitespace-nowrap">
           <Logo />
         </Link>
 
         {/* Desktop nav */}
-        <nav className="hidden items-center gap-5 whitespace-nowrap text-sm text-muted-foreground xl:flex" aria-label="Navigation principale">
-          {NAV_LINKS.map((link) => (
+        <nav
+          className="hidden min-w-0 items-center gap-5 whitespace-nowrap text-sm text-muted-foreground xl:flex"
+          aria-label="Navigation principale"
+        >
+          {PRIMARY_LINKS.map((link) => (
             <Link
               key={link.href}
               href={link.href}
@@ -59,10 +76,31 @@ export function SiteHeader() {
               {link.label}
             </Link>
           ))}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md font-medium transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                MORE_LINKS.some((link) => link.href === pathname) && "text-foreground",
+              )}
+            >
+              Plus <ChevronDown className="h-4 w-4" aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {MORE_LINKS.map((link) => (
+                <DropdownMenuItem
+                  key={link.href}
+                  render={<Link href={link.href} aria-current={pathname === link.href ? "page" : undefined} />}
+                >
+                  {link.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </nav>
 
-        <div className="flex items-center gap-2">
-          <WhatsAppButton variant="ghost" className="hidden md:inline-flex" />
+        <div className="flex shrink-0 items-center gap-2">
+          <WhatsAppButton variant="ghost" className="hidden 2xl:inline-flex" />
+          <ThemeToggle />
           <Link
             href="/dashboard/entreprise"
             className={cn(buttonVariants({ size: "sm" }), "hidden sm:inline-flex font-semibold")}
@@ -91,7 +129,7 @@ export function SiteHeader() {
                   className="xl:hidden"
                   aria-label="Ouvrir le menu"
                 >
-                  <Menu className="h-5 w-5" />
+                  <Menu className="h-5 w-5" aria-hidden="true" />
                 </Button>
               }
             />

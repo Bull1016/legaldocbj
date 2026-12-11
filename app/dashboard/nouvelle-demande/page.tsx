@@ -56,7 +56,7 @@ export default async function NewRequestPage({
             </div>
             <span className="text-lg font-semibold">
               <span className="text-sm font-normal text-muted-foreground">À partir de </span>
-              {formatPrice(selected.price)}
+              <span className="tabular-nums">{formatPrice(selected.price)}</span>
             </span>
           </div>
           {selected.description && (

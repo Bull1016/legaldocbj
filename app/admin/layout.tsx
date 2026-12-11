@@ -73,7 +73,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </Link>
         </div>
 
-        <main className="flex-1 p-4 md:p-6 bg-background">{children}</main>
+        <main id="contenu" className="flex-1 p-4 md:p-6 bg-background">{children}</main>
       </div>
     </div>
   )

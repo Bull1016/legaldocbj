@@ -421,6 +421,34 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 - Accessibilité : bons réflexes (`aria-label`, `aria-current`, `aria-hidden` sur les icônes, `lang="fr"`). À corriger : `<button>` contenant des `<a>` (B2), le champ fichier n'a pas de `<label htmlFor>` associé à son `id`, le guichet de paiement présente des « cartes » de choix non interactives (`paiement/[reference]/page.tsx:103-110`).
 - `next-themes` est installé mais aucun `ThemeProvider` ni bouton de thème : le thème suit seulement le système.
 
+> Revérifié le 11/12/2026 : couleurs codées en dur (0 occurrence), classes `prose` (0) et `<select>` natifs (0) sont résolus. Le point `next-themes` est traité au §12 bis (13).
+
+### 12 bis. Audit UI/UX et bonnes pratiques (11/12/2026)
+
+Grille appliquée : *Web Interface Guidelines* (Vercel), *accessibility* (WCAG 2.2), *next-best-practices* et *vercel-react-best-practices*. Audit statique du code ; aucun Lighthouse ni lecteur d'écran n'a été lancé.
+
+**Déjà conformes** : jetons de couleur sémantiques partout, boutons-icônes tous nommés (`aria-label`), repères `<main>` présents (`DashboardShell`, layout admin, pages publiques), un `<h1>` par page, `lang="fr"`, `color-scheme` et `theme-color` clair/sombre, `error.tsx` / `global-error.tsx` / `not-found.tsx`, `getSessionUser` et `getDocumentTypeBySlug` mémoïsés (`React.cache`), requêtes des pages parallélisées (`Promise.all`), image du héros en WebP, optimisation `next/image` active.
+
+**Priorité haute**
+1. ✅ *Corrigé le 11/12/2026 (`lib/format.ts`, test `tests/unit/format.test.ts`).* **Dates au fuseau du serveur** : 40 appels `toLocaleDateString` / `toLocaleString("fr-FR")` sans `timeZone` dans `app/` (ex. `app/dashboard/demandes/[id]/page.tsx:54`, `app/admin/demandes/page.tsx:83`). Rendus côté serveur (UTC), ils affichent la veille pour une action faite entre 00 h et 01 h à Porto-Novo, alors que `lib/act-template.ts`, `lib/account-data.ts` et le quota d'abonnement utilisent déjà `Africa/Porto-Novo`. → un module `lib/format.ts` (`formatDate`, `formatDateTime`, `formatMoney` via `Intl.*`, fuseau `Africa/Porto-Novo`) utilisé partout.
+2. ✅ *Corrigé : lien « Aller au contenu » dans `app/layout.tsx`, `id="contenu"` sur chaque `<main>` (pages de connexion comprises).* **Pas de lien d'évitement** (WCAG 2.4.1) : ajouter « Aller au contenu » en tête de `SiteHeader`, `DashboardShell` et du layout admin, et `id="contenu"` sur `<main>`.
+3. ✅ *Corrigé : règle globale dans `app/globals.css`.* **`prefers-reduced-motion` ignoré** : aucune règle `motion-reduce` ; animations `tw-animate-css` des dialogues et menus, `animate-spin`, barres de progression. → règle globale dans `app/globals.css`.
+4. ✅ *Corrigé : `app/admin`, `app/dashboard`, `app/services/[slug]` (`components/page-skeleton.tsx`).* **Aucun `loading.tsx`** : pages dynamiques lisant la base (espace client, back-office, `services/[slug]`) sans retour visuel pendant la navigation, pénalisant en 3G/4G. → squelettes `loading.tsx` pour `dashboard/`, `admin/` et `services/[slug]/`.
+
+**Priorité moyenne**
+5. ✅ *Corrigé : pages serveur (métadonnées dans la page, layouts supprimés) + `legal-advice-form`, `subscribe-button`, `legal-form-quiz`, `creation-cost-simulator`.* **Pages entièrement client** : `app/conseil-juridique/page.tsx`, `app/abonnements/page.tsx`, `app/quiz-forme-juridique/page.tsx`, `app/simulateur/page.tsx` sont `"use client"` en entier (en-tête, textes, grille des plans compris). → page serveur + composant client limité au formulaire ou au quiz (moins de JS, contenu indexable sans hydratation).
+6. ✅ *Corrigé : `useConfirm()` (`components/confirm-dialog.tsx`).* **Confirmations natives** : 8 `window.confirm` pour des actions destructives (`request-acts-admin.tsx:179-195`, `request-deliverables-admin.tsx:100`, `company-manager.tsx:282`). → composant `ConfirmDialog` basé sur `components/ui/dialog.tsx` (cohérent, stylé, mode sombre).
+7. ✅ *Corrigé.* **`transition-all`** dans les composants métier (`app/page.tsx:152`, `app/abonnements/page.tsx:83`, `app/quiz-forme-juridique/page.tsx:141,152`, `components/service-card.tsx:20`, `components/template-library.tsx:104`, `request-wizard.tsx:525`) → lister les propriétés (`transition-[border-color,box-shadow]`, `transition-[width]`). Ne pas toucher `components/ui/*` (générés par shadcn).
+8. ✅ *Corrigé.* **Focus** : `components/template-library.tsx:104` utilise `focus:outline-none focus:ring-2` → `focus-visible:`.
+9. ✅ *Corrigé : toast dans `user-menu.tsx`, exception commentée dans `app/error.tsx`.* **`console.*`** contraire à la règle du projet : `components/user-menu.tsx:37` (à retirer, un toast suffit), `app/error.tsx:16` (client : acceptable, à documenter).
+
+**Priorité basse**
+10. ✅ *Corrigé.* Points de suspension `...` au lieu de `…` : `request-admin-controls.tsx:119,189`, `demarches-manager.tsx:269,289`, `conseil-juridique/page.tsx:151`.
+11. ✅ *Corrigé.* `tabular-nums` absent sur les montants et colonnes chiffrées (tarifs, reçus, tableaux admin).
+12. ✅ *Corrigé.* Éditeur Markdown (Tiptap) importé statiquement dans `article-editor.tsx` → `next/dynamic` (`ssr: false`) pour ne le charger qu'à l'édition.
+13. ✅ *Corrigé : `ThemeProvider` (classe `.dark`) dans `app/layout.tsx` et sélecteur Clair / Sombre / Système (`components/theme-toggle.tsx`). Avant, le thème sombre défini dans `globals.css` ne s'activait jamais.* Bouton de thème clair/sombre.
+14. ✅ *Corrigé le 11/12/2026.* **En-tête public trop large** : 8 liens + 3 boutons débordaient dès 1 280 px (logo sur deux lignes, « Connexion » hors écran). 4 liens principaux + menu « Plus » (Modèles d'actes, Simulateur, Ressources, FAQ) ; logo et actions non compressibles ; WhatsApp dans l'en-tête à partir de 1 536 px (toujours dans le menu mobile et le pied de page).
+
 ---
 
 ## 13. Base de données et migrations

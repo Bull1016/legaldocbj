@@ -11,7 +11,7 @@ export default function CGUPage() {
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <SiteHeader />
-      <main className="flex-1 container mx-auto px-4 py-12 max-w-4xl">
+      <main id="contenu" className="flex-1 container mx-auto px-4 py-12 max-w-4xl">
         <h1 className="text-3xl font-bold text-foreground mb-6">Conditions Générales d&apos;Utilisation (CGU)</h1>
         <div className="bg-card p-8 rounded-xl border border-border shadow-sm space-y-6 text-muted-foreground leading-relaxed">
           <section>

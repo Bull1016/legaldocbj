@@ -11,6 +11,7 @@ import { getSessionUser } from "@/lib/session"
 import { getPlan } from "@/lib/plans"
 import { getConsultationQuota, getEntitlements } from "@/lib/entitlements"
 import { formatPrice } from "@/lib/status"
+import { formatDate } from "@/lib/format"
 
 const PAYMENT_LABELS: Record<string, string> = {
   pending: "En attente",
@@ -64,7 +65,7 @@ export default async function MySubscriptionPage() {
           {current.status === "active" && current.endDate && (
             <p className="text-sm">
               {current.canceledAt ? "Prend fin" : "Échéance"} le{" "}
-              <strong>{current.endDate.toLocaleDateString("fr-FR")}</strong>
+              <strong>{formatDate(current.endDate)}</strong>
               {daysLeft !== null && daysLeft >= 0 && ` (dans ${daysLeft} jour${daysLeft > 1 ? "s" : ""})`}. Le
               renouvellement se fait manuellement : un rappel vous est envoyé par e-mail quelques jours avant.
             </p>
@@ -84,7 +85,7 @@ export default async function MySubscriptionPage() {
                         {quota.remaining} sur {quota.limit}
                       </strong>{" "}
                       restante{quota.limit > 1 ? "s" : ""} jusqu&apos;au{" "}
-                      {quota.period?.end.toLocaleDateString("fr-FR", { timeZone: "Africa/Porto-Novo" })}
+                      {formatDate(quota.period?.end)}
                     </>
                   )}
                 </li>
@@ -115,8 +116,8 @@ export default async function MySubscriptionPage() {
           <Card className="divide-y divide-border p-0">
             {payments.map((p) => (
               <div key={p.id} className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
-                <span className="text-muted-foreground">{p.createdAt.toLocaleDateString("fr-FR")}</span>
-                <span className="font-medium">{formatPrice(p.amount)}</span>
+                <span className="text-muted-foreground">{formatDate(p.createdAt)}</span>
+                <span className="tabular-nums font-medium">{formatPrice(p.amount)}</span>
                 <span className="text-muted-foreground">{PAYMENT_LABELS[p.status] ?? p.status}</span>
               </div>
             ))}
@@ -146,10 +147,10 @@ export default async function MySubscriptionPage() {
                   )}
                 </p>
                 <p className="font-mono text-xs text-muted-foreground">
-                  {inv.number} · {inv.issuedAt.toLocaleDateString("fr-FR")}
+                  {inv.number} · {formatDate(inv.issuedAt)}
                 </p>
               </div>
-              <span className="font-medium">{formatPrice(inv.total)}</span>
+              <span className="tabular-nums font-medium">{formatPrice(inv.total)}</span>
               <a
                 href={`/api/invoices/${inv.id}`}
                 className={buttonVariants({ variant: "outline", size: "sm" })}

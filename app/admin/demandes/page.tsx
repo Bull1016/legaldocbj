@@ -15,6 +15,7 @@ import { Pagination, parsePage } from "@/components/pagination"
 import { getStaffPageUser } from "@/lib/authz"
 import { StatusBadge } from "@/components/status-badge"
 import { PriorityBadge } from "@/components/priority-badge"
+import { formatDate, formatTime } from "@/lib/format"
 
 export const dynamic = "force-dynamic"
 
@@ -80,11 +81,8 @@ export default async function AdminRequestsPage({
                     </div>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    {new Date(req.createdAt).toLocaleDateString("fr-FR")} à{" "}
-                    {new Date(req.createdAt).toLocaleTimeString("fr-FR", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatDate(req.createdAt)} à{" "}
+                    {formatTime(req.createdAt)}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={req.status} />
