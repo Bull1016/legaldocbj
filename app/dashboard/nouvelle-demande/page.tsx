@@ -108,7 +108,7 @@ async function FormLoader({
 }) {
   const [definition, pricing, { companies }] = await Promise.all([
     loadFormDefinition(documentTypeId),
-    getPricingCatalog(documentTypeId),
+    getPricingCatalog(documentTypeId, { userId }),
     getMyCompanies(),
   ])
   // Forme juridique suggérée par le quiz : préremplie si la démarche la propose.

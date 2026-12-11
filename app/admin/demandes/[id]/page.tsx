@@ -6,6 +6,7 @@ import { ArrowLeft, FileText, User, Mail, Calendar, HelpCircle, Receipt } from "
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { StatusBadge } from "@/components/status-badge"
+import { PriorityBadge } from "@/components/priority-badge"
 import { formatPrice } from "@/lib/status"
 import { adminGetRequestActs, adminGetRequestDetail } from "@/lib/admin-queries"
 import { RequestActsAdmin } from "@/components/request-acts-admin"
@@ -32,7 +33,7 @@ export default async function AdminRequestDetailPage({
   const detail = await adminGetRequestDetail(publicId)
   if (!detail) notFound()
 
-  const { request: req, documentType, client, values, events, assignees, deliverables, invoices, messages } = detail
+  const { request: req, documentType, client, values, events, assignees, deliverables, invoices, messages, clientPlan } = detail
   // Archivés compris : les anciennes demandes gardent leurs libellés.
   const [definition, { acts, activeLinks }] = await Promise.all([
     loadFormDefinition(req.documentTypeId, { activeOnly: false }),
@@ -126,6 +127,13 @@ export default async function AdminRequestDetailPage({
                   <a href={`mailto:${client.email}`} className="font-medium text-primary underline mt-0.5 inline-flex items-center gap-1.5">
                     <Mail className="h-3.5 w-3.5" /> {client.email}
                   </a>
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Abonnement</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-2 text-foreground">
+                    {clientPlan ? clientPlan.name : "Aucun abonnement actif"}
+                    {clientPlan?.priority && <PriorityBadge />}
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Rôle utilisateur</p>

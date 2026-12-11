@@ -2,6 +2,7 @@
 // par l'action d'enregistrement et par l'éditeur, testable sans base.
 
 import { z } from "zod"
+import { PLAN_IDS } from "@/lib/plans"
 import { MAX_FEES_PER_OFFER, MAX_OFFERS, MAX_OPTIONS, MAX_PRICE, PRICING_KEY_PATTERN } from "@/lib/pricing"
 
 const keySchema = z
@@ -41,6 +42,8 @@ export const offerInputSchema = z.object({
   delayLabel: optionalText(60, "Délai trop long"),
   highlight: z.boolean().default(false),
   active: z.boolean().default(true),
+  /** Lot G : honoraires offerts aux abonnés de cette offre et des offres supérieures. */
+  includedFromPlan: z.enum(PLAN_IDS, { error: "Offre d'abonnement inconnue" }).nullish().transform((v) => v ?? null),
   fees: z.array(offerFeeSchema).max(MAX_FEES_PER_OFFER, `${MAX_FEES_PER_OFFER} frais légaux au plus par formule`).default([]),
 })
 

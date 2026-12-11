@@ -2,6 +2,8 @@
 // le récapitulatif du client et le calcul du serveur utilisent les mêmes fonctions.
 // Le montant payé est toujours recalculé côté serveur à partir du catalogue en base.
 
+import { getPlan, planIncludes } from "@/lib/plans"
+
 /** Frais légaux d'une formule (débours reversés : APIEx, greffe, notaire…), décision D3/D4. */
 export type OfferFee = { label: string; amount: number; payee: string | null }
 
@@ -15,7 +17,17 @@ export type OfferDef = {
   delayLabel: string | null
   highlight: boolean
   fees: OfferFee[]
+  /** Formule incluse dans les abonnements à partir de cette offre (lot G) ; null = jamais. */
+  includedFromPlan?: string | null
+  /**
+   * Renseigné par `applyPlanToCatalog` quand l'abonnement du client inclut la formule :
+   * honoraires offerts (`price` = 0), frais légaux toujours dus.
+   */
+  includedBy?: IncludedBy | null
 }
+
+/** Formule incluse dans l'abonnement du client : honoraires catalogue offerts. */
+export type IncludedBy = { plan: string; planName: string; listPrice: number }
 
 export type OptionDef = {
   key: string
@@ -33,7 +45,8 @@ export type PricingSelection = { offerKey: string; optionKeys: string[] }
 
 /** Détail figé sur la demande au moment du choix (et repris par le reçu). */
 export type PricingSnapshot = {
-  offer: { key: string; name: string; price: number }
+  /** `price` : honoraires facturés (0 si la formule est incluse dans l'abonnement). */
+  offer: { key: string; name: string; price: number; includedBy?: IncludedBy }
   options: { key: string; name: string; price: number }[]
   fees: OfferFee[]
 }
@@ -69,6 +82,24 @@ export function startingPrice(catalog: Pick<PricingCatalog, "offers">): number |
 
 export function isOptionAvailable(option: OptionDef, offerKey: string): boolean {
   return option.offerKeys.length === 0 || option.offerKeys.includes(offerKey)
+}
+
+/**
+ * Catalogue vu par un client abonné à `plan` (lot G) : les formules incluses dans son offre
+ * ont des honoraires à 0 et portent `includedBy` ; frais légaux et options restent dus.
+ * À appliquer côté serveur (pages et `applyRequestPricing`), jamais sur la foi du client.
+ */
+export function applyPlanToCatalog<C extends PricingCatalog>(catalog: C, plan: string | null | undefined): C {
+  const planDef = plan ? getPlan(plan) : undefined
+  if (!planDef) return catalog
+  return {
+    ...catalog,
+    offers: catalog.offers.map((o) =>
+      planIncludes(planDef.id, o.includedFromPlan) && !o.includedBy
+        ? { ...o, price: 0, includedBy: { plan: planDef.id, planName: planDef.name, listPrice: o.price } }
+        : o
+    ),
+  }
 }
 
 /** Formule proposée par défaut : celle mise en avant, sinon la première. */
@@ -126,7 +157,12 @@ export function computePricing(
     ok: true,
     pricing: {
       snapshot: {
-        offer: { key: offer.key, name: offer.name, price: offer.price },
+        offer: {
+          key: offer.key,
+          name: offer.name,
+          price: offer.price,
+          ...(offer.includedBy ? { includedBy: offer.includedBy } : {}),
+        },
         options: options.map((o) => ({ key: o.key, name: o.name, price: o.price })),
         fees: offer.fees.map((f) => ({ label: f.label, amount: f.amount, payee: f.payee })),
       },

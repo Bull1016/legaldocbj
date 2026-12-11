@@ -51,6 +51,7 @@ export async function adminSaveOffers(documentTypeId: string, payload: unknown):
           delayLabel: offer.delayLabel,
           highlight: offer.highlight,
           active: offer.active,
+          includedFromPlan: offer.includedFromPlan,
           sortOrder: index * 10,
           updatedAt: now,
         }
@@ -133,7 +134,13 @@ export async function adminSaveOffers(documentTypeId: string, payload: unknown):
           entityType: "document_type",
           entityId: typeId,
           details: {
-            offers: input.offers.map((o) => ({ key: o.key, price: o.price, fees: o.fees.reduce((s, f) => s + f.amount, 0), active: o.active })),
+            offers: input.offers.map((o) => ({
+              key: o.key,
+              price: o.price,
+              fees: o.fees.reduce((s, f) => s + f.amount, 0),
+              active: o.active,
+              includedFromPlan: o.includedFromPlan,
+            })),
             options: input.options.map((o) => ({ key: o.key, price: o.price, active: o.active })),
             archived,
             startingPrice: { before: docType.price, after: price },

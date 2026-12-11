@@ -38,10 +38,11 @@ export default async function StartServicePage({
   const service = await getDocumentTypeBySlug(slug)
   if (!service) notFound()
 
-  const [definition, pricing, user] = await Promise.all([
+  const user = await getSessionUser()
+  // Client abonné : formules incluses dans son offre affichées sans honoraires (lot G).
+  const [definition, pricing] = await Promise.all([
     loadFormDefinition(service.id),
-    getPricingCatalog(service.id),
-    getSessionUser(),
+    getPricingCatalog(service.id, { userId: user?.id }),
   ])
   const fromPrice = startingPrice(pricing) ?? service.price
   // Forme juridique suggérée par le quiz ou le simulateur : préremplie si la démarche la propose.

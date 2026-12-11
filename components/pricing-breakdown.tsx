@@ -16,7 +16,15 @@ export function PricingBreakdown({
 }) {
   return (
     <dl className={`flex flex-col gap-1.5 text-sm ${className}`}>
-      <Line label={`Honoraires – formule ${snapshot.offer.name}`} amount={snapshot.offer.price} />
+      <Line
+        label={`Honoraires – formule ${snapshot.offer.name}`}
+        hint={
+          snapshot.offer.includedBy
+            ? `inclus dans l'abonnement ${snapshot.offer.includedBy.planName} (au lieu de ${formatPrice(snapshot.offer.includedBy.listPrice)})`
+            : undefined
+        }
+        amount={snapshot.offer.price}
+      />
       {snapshot.options.map((o) => (
         <Line key={o.key} label={`Option – ${o.name}`} amount={o.price} />
       ))}

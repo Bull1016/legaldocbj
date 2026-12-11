@@ -30,7 +30,13 @@ export function requestInvoiceLines(documentName: string, reference: string, pri
     amount,
   })
   return [
-    line("service", `Honoraires – ${documentName}, formule ${pricing.offer.name} (demande ${reference})`, pricing.offer.price),
+    line(
+      "service",
+      `Honoraires – ${documentName}, formule ${pricing.offer.name} (demande ${reference})${
+        pricing.offer.includedBy ? `, inclus dans l'abonnement ${pricing.offer.includedBy.planName}` : ""
+      }`,
+      pricing.offer.price
+    ),
     ...pricing.options.map((o) => line("option", `Option – ${o.name}`, o.price)),
     ...pricing.fees.map((f) => line("legal_fee", `Frais légaux – ${f.label}${f.payee ? ` (${f.payee})` : ""}`, f.amount)),
   ].filter((l) => l.kind === "service" || l.amount > 0)

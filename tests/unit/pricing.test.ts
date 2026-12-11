@@ -91,6 +91,7 @@ describe("règles du back-office", () => {
     delayLabel: null,
     highlight: false,
     active: true,
+    includedFromPlan: null,
     fees: [],
     ...values,
   })

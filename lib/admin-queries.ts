@@ -8,6 +8,12 @@ import { alias } from "drizzle-orm/pg-core"
 import { requireAdmin, requireStaff } from "@/lib/authz"
 import type { CategoryDomain } from "@/lib/categories"
 import { listCategories } from "@/lib/category-store"
+import { getActiveSubscription, prioritySql } from "@/lib/entitlements"
+import { planEntitlements, planName } from "@/lib/plans"
+
+/** Demandes encore à traiter : la priorité des abonnés n'ordonne que celles-ci (lot G). */
+const OPEN_REQUEST_STATUSES = ["awaiting_documents", "submitted", "in_review", "need_info"] as const
+const OPEN_ADVICE_STATUSES = ["pending", "assigned"] as const
 
 // Lectures du back-office. Ce ne sont pas des server actions : elles sont appelées
 // depuis des Server Components et revérifient malgré tout le rôle.
@@ -53,13 +59,16 @@ export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limi
       clientName: user.name,
       clientEmail: user.email,
       assignedToId: request.assignedTo,
+      // Client abonné à une offre prioritaire (abonnement actif, non échu).
+      priority: prioritySql(request.userId),
       // Dernier reçu émis pour la demande (UUID public), s'il y en a un.
       invoiceId: sql<string | null>`(select ${invoice.publicId} from ${invoice} where ${invoice.requestId} = ${request.id} order by ${invoice.issuedAt} desc limit 1)`,
     })
     .from(request)
     .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
     .leftJoin(user, eq(request.userId, user.id))
-    .orderBy(desc(request.createdAt))
+    // File triée par offre : demandes à traiter des clients prioritaires d'abord.
+    .orderBy(desc(sql`(${prioritySql(request.userId)} and ${inArray(request.status, [...OPEN_REQUEST_STATUSES])})`), desc(request.createdAt))
     .limit(limit)
     .offset(offset)
 }
@@ -115,7 +124,20 @@ export async function adminGetRequestDetail(publicId: string) {
     listRequestMessages(id),
   ])
 
-  return { request: req, documentType: docType, client, values, events, assignees, deliverables, invoices, messages }
+  // Offre active du client : priorité et formalités incluses (lot G).
+  const clientSubscription = await getActiveSubscription(req.userId)
+  return {
+    request: req,
+    documentType: docType,
+    client,
+    values,
+    events,
+    assignees,
+    deliverables,
+    invoices,
+    messages,
+    clientPlan: clientSubscription ? { id: clientSubscription.plan, name: planName(clientSubscription.plan), priority: planEntitlements(clientSubscription.plan).priority } : null,
+  }
 }
 
 export async function adminGetUsers({ limit = PAGE_SIZE, offset = 0 }: { limit?: number; offset?: number } = {}) {
@@ -232,12 +254,16 @@ export async function staffGetLegalAdvice({
         createdAt: legalAdvice.createdAt,
         clientName: user.name,
         agentName: agent.name,
+        priority: prioritySql(legalAdvice.userId),
       })
       .from(legalAdvice)
       .leftJoin(user, eq(user.id, legalAdvice.userId))
       .leftJoin(agent, eq(agent.id, legalAdvice.assignedAgentId))
       .where(where)
-      .orderBy(desc(legalAdvice.createdAt))
+      .orderBy(
+        desc(sql`(${prioritySql(legalAdvice.userId)} and ${inArray(legalAdvice.status, [...OPEN_ADVICE_STATUSES])})`),
+        desc(legalAdvice.createdAt)
+      )
       .limit(limit)
       .offset(offset),
     db.select({ value: count() }).from(legalAdvice).where(where),

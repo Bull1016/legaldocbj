@@ -66,7 +66,7 @@ export default function AbonnementsSolutionsPage() {
           </div>
           <h1 className="text-3xl font-extrabold text-foreground">Externalisez votre Secrétariat Juridique</h1>
           <p className="text-muted-foreground mt-2 text-sm">
-            Un juriste dédié et une plateforme complète en abonnement mensuel pour assurer la conformité juridique et fiscale permanente de votre entreprise.
+            Nos juristes et une plateforme complète en abonnement mensuel pour assurer la conformité juridique et fiscale permanente de votre entreprise.
           </p>
         </div>
 

@@ -14,6 +14,7 @@ import { PAGE_SIZE, adminCountRequests, adminGetRequests } from "@/lib/admin-que
 import { Pagination, parsePage } from "@/components/pagination"
 import { getStaffPageUser } from "@/lib/authz"
 import { StatusBadge } from "@/components/status-badge"
+import { PriorityBadge } from "@/components/priority-badge"
 
 export const dynamic = "force-dynamic"
 
@@ -64,7 +65,10 @@ export default async function AdminRequestsPage({
               {requests.map((req) => (
                 <TableRow key={req.id} className="hover:bg-muted/40">
                   <TableCell className="pl-6 font-mono text-xs font-semibold text-muted-foreground">
-                    {req.reference}
+                    <div className="flex flex-col items-start gap-1">
+                      {req.reference}
+                      {req.priority && <PriorityBadge className="font-sans" />}
+                    </div>
                   </TableCell>
                   <TableCell className="font-medium text-foreground">
                     {req.documentTypeName || "Démarche inconnue"}

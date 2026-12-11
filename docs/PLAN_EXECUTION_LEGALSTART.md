@@ -475,9 +475,13 @@ Reste à faire avant de cocher ✅ :
 
 ---
 
-## Lot G — Droits réels des abonnements
+## Lot G — Droits réels des abonnements — 🚧 réalisé sur `dev`, PR à ouvrir
 
 **Dépend de** : D, D5.
+
+Réalisé : `lib/entitlements.ts` (abonnement actif non échu, meilleure offre si plusieurs sociétés), droits déclarés par offre dans `lib/plans.ts` (`entitlements`, `rank`), quota de consultations par période de 30 jours de l'abonnement (verrou par client), formules `includedFromPlan` (une offre inclut celles des offres inférieures ; plutôt qu'une liste `includedInPlans`) avec honoraires à 0 recalculés à chaque recalcul du brouillon, indicateur « Prioritaire » et tri des files demandes / consultations, droits affichés sur « Mon abonnement ». Promesses retirées : « support 4 h », « juriste dédié », « diagnostic annuel offert », « tarif consultation 15 000 FCFA ». Migrations 0012/0013.
+
+**À confirmer** : sans abonnement, les consultations sont **refusées** (`NO_PLAN_ENTITLEMENTS.consultationsPerPeriod = 0`, message vers `/abonnements`) : il n'existe pas de consultation payante à l'unité. Marquer dans le back-office les formules réellement incluses (aucune ne l'est par défaut).
 
 - `lib/entitlements.ts` : point unique qui répond « ce client a-t-il droit à X ? » à partir de l'abonnement actif.
 - Quota de **consultations** juridiques par période (compte des `legal_advice` sur la période en cours) ; au-delà, consultation payante ou blocage avec message.
@@ -529,5 +533,5 @@ Chaque sous-lot n'est fusionné que si :
 | E1 Génération d'actes | 🚧 réalisé sur `dev` : migration 0010 à appliquer, modèles à faire valider par un juriste, PR à faire | — | 2026-12-10 |
 | E2 Signature électronique | ⏳ | — | — |
 | F Catalogue et SEO | 🚧 réalisé sur `dev` : migration 0011 à appliquer, catalogue à faire valider par un juriste, équipe et témoignages à saisir, PR à faire | — | 2026-12-11 |
-| G Droits des abonnements | ⏳ | — | — |
+| G Droits des abonnements | 🚧 réalisé sur `dev` : migrations 0012/0013 à appliquer, formules incluses à marquer, refus des consultations sans abonnement à confirmer, PR et E2E à faire | — | 2026-12-11 |
 | H Conformité et dette | ⏳ | — | — |

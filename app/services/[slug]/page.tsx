@@ -15,6 +15,7 @@ import { getSessionUser } from "@/lib/session"
 import { formatPrice, FIELD_TYPES } from "@/lib/status"
 import { getPricingCatalog } from "@/lib/offers"
 import { isOptionAvailable, offerTotal, startingPrice } from "@/lib/pricing"
+import { planName } from "@/lib/plans"
 import { serviceMetaDescription, serviceMetaTitle, type ServiceStepContent } from "@/lib/service-content"
 import { faqJsonLd, serviceJsonLd } from "@/lib/seo"
 import { getPublishedTestimonials } from "@/lib/trust"
@@ -167,6 +168,14 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
                       <p className="text-xs text-muted-foreground">
                         {formatPrice(offer.price)} d&apos;honoraires{fees > 0 ? ` + ${formatPrice(fees)} de frais légaux` : ""}
                       </p>
+                      {offer.includedFromPlan && (
+                        <Link
+                          href="/abonnements"
+                          className="mt-1 inline-flex rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success hover:underline"
+                        >
+                          Incluse : honoraires offerts dès le {planName(offer.includedFromPlan)}
+                        </Link>
+                      )}
                     </div>
                     {offer.description && <p className="text-sm text-muted-foreground">{offer.description}</p>}
                     {offer.features.length > 0 && (

@@ -9,6 +9,8 @@ Chargé quand on écrit ou lance des tests.
 | `e2e/` | Playwright, lance `pnpm dev` sur `:3200`, base vidée. Comptes dans `users.ts`, base préparée par `prepare-db.ts` | `E2E_DATABASE_URL=… pnpm test:e2e` |
 | `stubs/` | Remplacements de modules pour les tests | — |
 
+Lot G : `unit/entitlements.test.ts` (droits par offre, inclusion hiérarchique, périodes, formule incluse et reçu), `integration/entitlements.test.ts` (quota atteint, période précédente, abonnement échu, formalité incluse sans paiement des honoraires, tri « Prioritaire » du back-office).
+
 Lot F : `unit/catalog-seo.test.ts` (JSON-LD échappé, catalogue, contenu des pages, seuil des indicateurs, consentement), `integration/catalog.test.ts` (droits admin, témoignages publiés seulement, indicateurs calculés, sitemap), `e2e/catalog.spec.ts` (accueil → catégorie → démarche → questionnaire, métadonnées, sitemap, robots). Le seed contient 18 démarches : un E2E qui choisit une démarche le fait par son nom.
 
 Lot E1 : `unit/act-template.test.ts` (moteur des modèles), `integration/acts.test.ts` (rattachement, génération, relecture, publication avec `put` Vercel Blob simulé, téléchargement du brouillon, purge).

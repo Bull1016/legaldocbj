@@ -350,7 +350,7 @@ async function createRequestCore(
     // Montant figé d'après la formule et les options choisies (recalculé côté serveur).
     const pricing = await applyRequestPricing(
       tx,
-      { id: created.id, documentTypeId: docType.id, pricing: null },
+      { id: created.id, documentTypeId: docType.id, pricing: null, userId: user.id },
       selectionFromInput(input)
     )
     const paid = input.submit && pricing.totalAmount > 0

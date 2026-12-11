@@ -361,7 +361,7 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 | Module | État réel | Ce qu'il manque |
 |---|---|---|
 | **Paiement des démarches** | Les démarches ont un prix affiché, `request.paymentStatus` existe, mais **aucun appel à `createFedaPayTransaction` pour une demande**. Les demandes sont traitées sans paiement. | Parcours de paiement à la soumission, affichage du statut de paiement, blocage du traitement tant que non payé |
-| **Abonnements** | Paiement OK, activation OK | Échéance, renouvellement, résiliation, écran « mon abonnement », droits associés au plan |
+| **Abonnements** | Paiement OK, activation OK | Échéance, renouvellement, résiliation, écran « mon abonnement », droits associés au plan *(✅ droits appliqués au lot G : `lib/entitlements.ts`, quota de consultations, formalités incluses, priorité du back-office, promesses alignées dans `lib/plans.ts`)* |
 | **Conseil juridique** | Le formulaire enregistre un ticket `legal_advice` | Aucun écran pour les agents (liste, réponse, statut), aucun écran client pour lire la réponse |
 | **Modèles juridiques** | Modèles **codés en dur** dans `app/modeles-juridiques/page.tsx`, export `.txt` | Utiliser la table `legal_template`, admin des modèles, export PDF/DOCX, modèles payants (`isFree`/`price` inutilisés) |
 | **Assistant** | Correspondance de mots-clés avec un `setTimeout` (`app/assistant/page.tsx:60-95`) | Vrai assistant (LLM) ou renommer en « FAQ guidée » pour ne pas tromper l'utilisateur |

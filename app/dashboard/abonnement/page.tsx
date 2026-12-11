@@ -9,6 +9,7 @@ import { SubscriptionActions } from "@/components/subscription-actions"
 import { getMyInvoices, getMySubscription } from "@/lib/queries"
 import { getSessionUser } from "@/lib/session"
 import { getPlan } from "@/lib/plans"
+import { getConsultationQuota, getEntitlements } from "@/lib/entitlements"
 import { formatPrice } from "@/lib/status"
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -25,7 +26,12 @@ function daysUntil(date: Date) {
 export default async function MySubscriptionPage() {
   const user = await getSessionUser()
   if (!user) redirect("/sign-in?next=/dashboard/abonnement")
-  const [{ current, payments }, invoices] = await Promise.all([getMySubscription(), getMyInvoices()])
+  const [{ current, payments }, invoices, rights] = await Promise.all([
+    getMySubscription(),
+    getMyInvoices(),
+    getEntitlements(user.id),
+  ])
+  const quota = rights.subscription ? await getConsultationQuota(user.id, { entitlements: rights }) : null
   const plan = current ? getPlan(current.plan) : undefined
   const daysLeft = current?.endDate ? daysUntil(current.endDate) : null
 
@@ -62,6 +68,31 @@ export default async function MySubscriptionPage() {
               {daysLeft !== null && daysLeft >= 0 && ` (dans ${daysLeft} jour${daysLeft > 1 ? "s" : ""})`}. Le
               renouvellement se fait manuellement : un rappel vous est envoyé par e-mail quelques jours avant.
             </p>
+          )}
+
+          {quota && rights.subscription?.id === current.id && (
+            <div className="rounded-lg border bg-muted/30 p-4 text-sm">
+              <p className="font-medium">Vos droits en cours</p>
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                <li>
+                  Consultations juridiques :{" "}
+                  {quota.limit === null ? (
+                    <strong className="text-foreground">illimitées</strong>
+                  ) : (
+                    <>
+                      <strong className="text-foreground">
+                        {quota.remaining} sur {quota.limit}
+                      </strong>{" "}
+                      restante{quota.limit > 1 ? "s" : ""} jusqu&apos;au{" "}
+                      {quota.period?.end.toLocaleDateString("fr-FR", { timeZone: "Africa/Porto-Novo" })}
+                    </>
+                  )}
+                </li>
+                <li>Bibliothèque complète des modèles d&apos;actes</li>
+                <li>Honoraires offerts sur les formalités marquées « Incluse » (frais légaux en sus)</li>
+                {rights.priority && <li>Traitement prioritaire de vos demandes et consultations</li>}
+              </ul>
+            </div>
           )}
 
           {plan?.price ? (

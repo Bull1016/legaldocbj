@@ -4,7 +4,9 @@ import { and, asc, eq, inArray } from "drizzle-orm"
 import { db } from "@/lib/db"
 import { documentFee, documentOffer, documentOption, request } from "@/lib/db/schema"
 import { ActionError } from "@/lib/action-error"
+import { getActivePlan } from "@/lib/entitlements"
 import {
+  applyPlanToCatalog,
   computePricing,
   defaultSelection,
   selectionFromSnapshot,
@@ -64,6 +66,7 @@ export async function loadPricingCatalog(
         features: o.features,
         delayLabel: o.delayLabel,
         highlight: o.highlight,
+        includedFromPlan: o.includedFromPlan,
         fees: fees.filter((f) => f.offerId === o.id).map((f) => ({ label: f.label, amount: f.amount, payee: f.payee })),
       })
     ),
@@ -82,10 +85,16 @@ export async function loadPricingCatalog(
   }
 }
 
-/** Formules actives d'une démarche, sans les identifiants internes (pour les pages). */
-export async function getPricingCatalog(documentTypeId: number): Promise<PricingCatalog> {
-  const { offers, options } = await loadPricingCatalog(documentTypeId)
-  return { offers, options }
+/**
+ * Formules actives d'une démarche, sans les identifiants internes (pour les pages).
+ * `userId` : catalogue vu par ce client, formules incluses dans son abonnement à 0 (lot G).
+ */
+export async function getPricingCatalog(documentTypeId: number, { userId }: { userId?: string | null } = {}): Promise<PricingCatalog> {
+  const [{ offers, options }, plan] = await Promise.all([
+    loadPricingCatalog(documentTypeId),
+    userId ? getActivePlan(userId) : Promise.resolve(null),
+  ])
+  return applyPlanToCatalog({ offers, options }, plan)
 }
 
 /**
@@ -93,13 +102,18 @@ export async function getPricingCatalog(documentTypeId: number): Promise<Pricing
  * base (jamais d'un montant envoyé par le client). À appeler dans la transaction qui
  * verrouille la demande, tant qu'elle est un brouillon non payé.
  * `selection` absente : la sélection enregistrée, sinon la formule par défaut.
+ * Formule incluse dans l'abonnement actif du propriétaire (lot G) : honoraires à 0,
+ * réévalué à chaque recalcul (un abonnement échu entre-temps ne les offre plus).
  */
 export async function applyRequestPricing(
   tx: Tx,
-  req: Pick<typeof request.$inferSelect, "id" | "documentTypeId" | "pricing">,
+  req: Pick<typeof request.$inferSelect, "id" | "documentTypeId" | "pricing" | "userId">,
   selection: PricingSelection | null | undefined
 ): Promise<PricingResult> {
-  const catalog = await loadPricingCatalog(req.documentTypeId, { executor: tx })
+  // Lectures séquentielles : une transaction n'utilise qu'une connexion.
+  const base = await loadPricingCatalog(req.documentTypeId, { executor: tx })
+  const plan = await getActivePlan(req.userId, { executor: tx })
+  const catalog = applyPlanToCatalog(base, plan)
   if (catalog.offers.length === 0) throw new ActionError("Cette démarche n'a aucune formule disponible pour le moment")
   const chosen = selection ?? selectionFromSnapshot(req.pricing) ?? defaultSelection(catalog)!
   const result = computePricing(catalog, chosen)

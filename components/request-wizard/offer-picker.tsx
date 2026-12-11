@@ -69,6 +69,12 @@ export function OfferPicker({
                   <p className="text-xs text-muted-foreground">
                     {formatPrice(offer.price)} d&apos;honoraires{fees > 0 ? ` + ${formatPrice(fees)} de frais légaux` : ""}
                   </p>
+                  {offer.includedBy && (
+                    <p className="mt-1 inline-flex rounded-full bg-success/15 px-2 py-0.5 text-xs font-medium text-success">
+                      Honoraires inclus dans votre abonnement {offer.includedBy.planName} (au lieu de{" "}
+                      {formatPrice(offer.includedBy.listPrice)})
+                    </p>
+                  )}
                   {offer.description && <p className="mt-2 text-sm text-muted-foreground">{offer.description}</p>}
                 </div>
               </div>

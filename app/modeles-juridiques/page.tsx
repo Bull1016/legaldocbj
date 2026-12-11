@@ -1,9 +1,10 @@
 import type { Metadata } from "next"
-import { and, asc, eq, gt } from "drizzle-orm"
+import { asc, eq } from "drizzle-orm"
 import { SiteHeader } from "@/components/site-header"
 import { TemplateLibrary, type LibraryTemplate } from "@/components/template-library"
 import { db } from "@/lib/db"
-import { legalTemplate, subscription } from "@/lib/db/schema"
+import { legalTemplate } from "@/lib/db/schema"
+import { getEntitlements } from "@/lib/entitlements"
 import { getSessionUser } from "@/lib/session"
 
 export const dynamic = "force-dynamic"
@@ -16,21 +17,16 @@ export const metadata: Metadata = {
 
 export default async function ModelesJuridiquesPage() {
   const user = await getSessionUser()
-  const [templates, [activeSubscription]] = await Promise.all([
+  const [templates, rights] = await Promise.all([
     db
       .select()
       .from(legalTemplate)
       .where(eq(legalTemplate.published, true))
       .orderBy(asc(legalTemplate.category), asc(legalTemplate.title)),
-    user
-      ? db
-          .select({ id: subscription.id })
-          .from(subscription)
-          .where(and(eq(subscription.userId, user.id), eq(subscription.status, "active"), gt(subscription.endDate, new Date())))
-          .limit(1)
-      : Promise.resolve([] as { id: number }[]),
+    user ? getEntitlements(user.id) : Promise.resolve(null),
   ])
-  const entitled = Boolean(activeSubscription)
+  // Droit « bibliothèque complète » de l'abonnement actif (lib/plans.ts, lot G).
+  const entitled = Boolean(rights?.templateLibrary)
 
   // Le texte d'un modèle réservé n'est jamais envoyé au navigateur d'un non-abonné.
   const library: LibraryTemplate[] = templates.map((t) => ({

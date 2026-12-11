@@ -29,7 +29,7 @@ export default async function EditRequestPage({ params }: { params: Promise<{ id
   const pricingEditable = req.status === "draft" && req.paymentStatus !== "paid"
   const [definition, pricing] = await Promise.all([
     loadFormDefinition(req.documentTypeId),
-    pricingEditable ? getPricingCatalog(req.documentTypeId) : undefined,
+    pricingEditable ? getPricingCatalog(req.documentTypeId, { userId: user.id }) : undefined,
   ])
   const { answers, fileNames } = answersFromStoredValues(definition, values)
 

@@ -186,6 +186,9 @@ export const documentOffer = pgTable(
     features: jsonb("features").$type<string[]>().notNull().default([]),
     delayLabel: text("delayLabel"),
     highlight: boolean("highlight").notNull().default(false),
+    // Lot G : honoraires offerts aux abonnés de cette offre et des offres supérieures
+    // (frais légaux toujours dus) ; null = jamais incluse.
+    includedFromPlan: text("includedFromPlan"),
     sortOrder: integer("sortOrder").notNull().default(0),
     active: boolean("active").notNull().default(true),
     archived: boolean("archived").notNull().default(false),
@@ -198,6 +201,10 @@ export const documentOffer = pgTable(
       .on(table.documentTypeId, table.key)
       .where(sql`${table.archived} = false`),
     check("document_offer_price_check", sql`${table.price} >= 0`),
+    check(
+      "document_offer_included_from_plan_check",
+      sql`${table.includedFromPlan} is null or ${table.includedFromPlan} in ('starter', 'pro', 'enterprise')`
+    ),
   ]
 )
 
@@ -871,6 +878,8 @@ export const subscription = pgTable(
   },
   (table) => [
     index("subscription_company_id_idx").on(table.companyId),
+    // Droits du client (lib/entitlements.ts) : abonnements actifs d'un utilisateur.
+    index("subscription_user_id_status_idx").on(table.userId, table.status),
     uniqueIndex("subscription_one_pending_per_company_idx")
       .on(table.companyId)
       .where(sql`${table.status} = 'pending'`),

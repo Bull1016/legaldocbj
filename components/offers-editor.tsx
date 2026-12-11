@@ -11,10 +11,12 @@ import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { offersPayloadSchema } from "@/lib/offer-rules"
 import { pricingKeyFromLabel, type OfferDef, type OptionDef } from "@/lib/pricing"
+import { PLANS } from "@/lib/plans"
 import { formatPrice } from "@/lib/status"
 import { useHydrated } from "@/lib/use-hydrated"
 
@@ -30,6 +32,8 @@ type EOffer = {
   delayLabel: string
   highlight: boolean
   active: boolean
+  /** Offre d'abonnement à partir de laquelle les honoraires sont offerts ; "" = jamais (lot G). */
+  includedFromPlan: string
   fees: EFee[]
 }
 type EOption = {
@@ -45,6 +49,13 @@ type EOption = {
 
 export type EditableOffer = OfferDef & { active: boolean }
 export type EditableOption = OptionDef & { active: boolean }
+
+const NOT_INCLUDED = "none"
+/** Choix « incluse à partir de » : une offre inclut les formalités des offres inférieures. */
+const INCLUDED_ITEMS: Record<string, string> = {
+  [NOT_INCLUDED]: "Jamais incluse",
+  ...Object.fromEntries(PLANS.map((p) => [p.id, `À partir du ${p.name}`])),
+}
 
 // Identifiants des éléments ajoutés pendant l'édition (côté client seulement) ; ceux du rendu
 // initial sont déterministes, sinon le HTML du serveur et du client diffèrent.
@@ -63,6 +74,7 @@ function toEditorOffers(offers: EditableOffer[]): EOffer[] {
     delayLabel: o.delayLabel ?? "",
     highlight: o.highlight,
     active: o.active,
+    includedFromPlan: o.includedFromPlan ?? "",
     fees: o.fees.map((f, j) => ({ uid: `frais-${i}-${j}`, label: f.label, amount: String(f.amount), payee: f.payee ?? "" })),
   }))
 }
@@ -94,6 +106,7 @@ function serialize(offers: EOffer[], options: EOption[]) {
       delayLabel: o.delayLabel,
       highlight: o.highlight,
       active: o.active,
+      includedFromPlan: o.includedFromPlan || null,
       fees: o.fees.map((f) => ({ label: f.label, amount: toInt(f.amount), payee: f.payee })),
     })),
     options: options.map((o) => ({
@@ -306,7 +319,27 @@ export function OffersEditor({
                     onChange={(e) => updateOffer(offer.uid, { delayLabel: e.target.value })}
                   />
                 </div>
-                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor={`${prefix}-included`}>Incluse dans les abonnements</Label>
+                  <Select
+                    items={INCLUDED_ITEMS}
+                    value={offer.includedFromPlan || NOT_INCLUDED}
+                    onValueChange={(v) => updateOffer(offer.uid, { includedFromPlan: !v || v === NOT_INCLUDED ? "" : v })}
+                  >
+                    <SelectTrigger id={`${prefix}-included`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(INCLUDED_ITEMS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">Honoraires offerts aux abonnés ; frais légaux et options restent dus.</p>
+                </div>
+                <div className="flex flex-col gap-1.5 sm:col-span-3">
                   <Label htmlFor={`${prefix}-desc`}>Description courte</Label>
                   <Input
                     id={`${prefix}-desc`}
@@ -418,6 +451,7 @@ export function OffersEditor({
                 delayLabel: "",
                 highlight: false,
                 active: true,
+                includedFromPlan: "",
                 fees: [],
               },
             ])
