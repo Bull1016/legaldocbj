@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm"
 import { NextResponse } from "next/server"
+import { canStaffAccessRequest } from "@/lib/request-access"
 import { buildActFile } from "@/lib/acts"
 import { staffNeedsTwoFactor } from "@/lib/authz"
 import { db } from "@/lib/db"
@@ -24,12 +25,19 @@ export async function GET(incomingRequest: Request, { params }: { params: Promis
   }
 
   const [act] = await db
-    .select({ id: requestAct.id, label: requestAct.label, content: requestAct.content, reference: request.reference })
+    .select({
+      id: requestAct.id,
+      label: requestAct.label,
+      content: requestAct.content,
+      reference: request.reference,
+      assignedTo: request.assignedTo,
+    })
     .from(requestAct)
     .innerJoin(request, eq(request.id, requestAct.requestId))
     .where(eq(requestAct.publicId, publicId))
     .limit(1)
-  if (!act) return new NextResponse("Acte introuvable", { status: 404 })
+  // Demande assignée à un autre agent : 404 comme un acte inexistant (D9).
+  if (!act || !canStaffAccessRequest(user, act)) return new NextResponse("Acte introuvable", { status: 404 })
 
   const format = new URL(incomingRequest.url).searchParams.get("format") === "pdf" ? "pdf" : "docx"
   const file = await buildActFile(act.label, act.content, format)

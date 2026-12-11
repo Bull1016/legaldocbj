@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -37,6 +38,7 @@ export function RequestAdminControls({
   const router = useRouter()
   const [loadingAssign, setLoadingAssign] = useState(false)
   const [loadingStatus, setLoadingStatus] = useState(false)
+  const hydrated = useHydrated()
 
   const [assigneeId, setAssigneeId] = useState<string>(currentAssigneeId ?? UNASSIGNED)
   const nextStatuses = isRequestStatus(currentStatus) ? STAFF_STATUS_TRANSITIONS[currentStatus] : []
@@ -113,7 +115,7 @@ export function RequestAdminControls({
               </SelectContent>
             </Select>
           </div>
-          <Button type="submit" disabled={loadingAssign} className="w-full">
+          <Button type="submit" disabled={!hydrated || loadingAssign} className="w-full">
             {loadingAssign ? "Mise à jour..." : "Enregistrer l'assignation"}
           </Button>
         </form>
@@ -177,6 +179,7 @@ export function RequestAdminControls({
             <Button
               type="submit"
               disabled={
+                !hydrated ||
                 loadingStatus ||
                 !status ||
                 (completingWithoutDocument && (!withoutDocument || message.trim().length < 5))

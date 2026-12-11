@@ -34,6 +34,9 @@ beforeEach(async () => {
   vi.clearAllMocks()
 })
 
+/** Vue d'un admin : toutes les demandes (D9). */
+const ADMIN_VIEWER = { id: "admin-viewer", role: "admin" }
+
 async function setup(status = "submitted") {
   const client = await createUser("client", "Awa Client")
   const agent = await createUser("agent", "Koffi Agent")
@@ -58,7 +61,7 @@ describe("envoi d'un message", () => {
     expect(row.readByClientAt).not.toBeNull()
     expect(row.readByStaffAt).toBeNull()
     expect(result.ok && result.data.id).toBe(row.publicId)
-    expect(await countUnreadMessagesForStaff()).toBe(1)
+    expect(await countUnreadMessagesForStaff(ADMIN_VIEWER)).toBe(1)
   })
 
   it("un client ne peut pas écrire dans la demande d'un autre", async () => {
@@ -120,10 +123,10 @@ describe("envoi d'un message", () => {
   it("le personnel qui répond marque comme lus les messages du client", async () => {
     const { client, agent, req } = await setup()
     await sendAs(client, req.publicId)
-    expect(await countUnreadMessagesForStaff()).toBe(1)
+    expect(await countUnreadMessagesForStaff(ADMIN_VIEWER)).toBe(1)
 
     expect((await sendAs(agent, req.publicId, "Votre dossier est en cours.")).ok).toBe(true)
-    expect(await countUnreadMessagesForStaff()).toBe(0)
+    expect(await countUnreadMessagesForStaff(ADMIN_VIEWER)).toBe(0)
     expect(await countUnreadMessagesForClient(client.id)).toBe(1)
 
     const thread = await listRequestMessages(req.id)
@@ -162,7 +165,7 @@ describe("lecture des messages", () => {
     await sendAs(client, req.publicId)
     session.current = agent
     expect(await markMessagesReadAction(req.publicId)).toEqual({ ok: true, data: { updated: 1 } })
-    expect(await countUnreadMessagesForStaff()).toBe(0)
+    expect(await countUnreadMessagesForStaff(ADMIN_VIEWER)).toBe(0)
   })
 
   it("conversations : le client ne voit que les siennes, le personnel toutes", async () => {
@@ -176,7 +179,7 @@ describe("lecture des messages", () => {
     expect(mine).toHaveLength(1)
     expect(mine[0]).toMatchObject({ id: b.req.publicId, messageCount: 2, unread: 2 })
 
-    const staff = await listConversations({ staff: true })
+    const staff = await listConversations({ staff: ADMIN_VIEWER })
     expect(staff.map((c) => c.id).sort()).toEqual([a.req.publicId, b.req.publicId].sort())
     expect(staff.find((c) => c.id === a.req.publicId)).toMatchObject({ unread: 1, clientName: "Awa Client" })
     expect(staff.find((c) => c.id === b.req.publicId)).toMatchObject({ unread: 0 })

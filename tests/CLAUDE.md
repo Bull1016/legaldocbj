@@ -9,6 +9,8 @@ Chargé quand on écrit ou lance des tests.
 | `e2e/` | Playwright, lance `pnpm dev` sur `:3200`, base vidée. Comptes dans `users.ts`, base préparée par `prepare-db.ts` | `E2E_DATABASE_URL=… pnpm test:e2e` |
 | `stubs/` | Remplacements de modules pour les tests | — |
 
+Lot H : `unit/rules.test.ts` (règles D9), `integration/account.test.ts` (agent limité à ses demandes et à la file : listes, détail, actions, messages, téléchargement ; export ZIP et limite ; suppression : mot de passe, jeton à usage unique et expiré, gel juridique, reçus conservés, refus pendant une démarche et pour le personnel ; anonymisation du cron). `@/lib/auth` et `next/headers` y sont simulés.
+
 Lot G : `unit/entitlements.test.ts` (droits par offre, inclusion hiérarchique, périodes, formule incluse et reçu), `integration/entitlements.test.ts` (quota atteint, période précédente, abonnement échu, formalité incluse sans paiement des honoraires, tri « Prioritaire » du back-office).
 
 Lot F : `unit/catalog-seo.test.ts` (JSON-LD échappé, catalogue, contenu des pages, seuil des indicateurs, consentement), `integration/catalog.test.ts` (droits admin, témoignages publiés seulement, indicateurs calculés, sitemap), `e2e/catalog.spec.ts` (accueil → catégorie → démarche → questionnaire, métadonnées, sitemap, robots). Le seed contient 18 démarches : un E2E qui choisit une démarche le fait par son nom.

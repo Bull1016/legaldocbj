@@ -12,7 +12,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await getStaffPageUser()
 
   const isUserAdmin = isAdmin(user.role)
-  const unreadMessages = await countUnreadMessagesForStaff()
+  const unreadMessages = await countUnreadMessagesForStaff(user)
 
   const adminNav = [
     { href: "/admin", label: "Vue d'ensemble", icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },

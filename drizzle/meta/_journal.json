@@ -99,6 +99,13 @@
       "when": 1796973654365,
       "tag": "0013_validate_plan_entitlements",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796975068801,
+      "tag": "0014_account_deletion",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import { checkActMapping, remainingMissing } from "@/lib/act-template"
 import { buildActFile, loadActLinks, prepareActRendering } from "@/lib/acts"
 import { createAuditLog } from "@/lib/audit"
 import { requireAdmin, requireStaff } from "@/lib/authz"
+import { canStaffAccessRequest } from "@/lib/request-access"
 import { DELIVERABLE_STATUSES, insertDeliverable } from "@/lib/deliverables"
 import { logger } from "@/lib/logger"
 import { notifyDeliverableAvailable } from "@/lib/notifications"
@@ -166,7 +167,7 @@ export async function generateRequestActsAction(
     const input = generateSchema.parse(raw)
 
     const [req] = await db.select().from(request).where(eq(request.publicId, input.requestId)).limit(1)
-    if (!req) throw new ActionError("Demande introuvable")
+    if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Demande introuvable")
     if (!ACT_STATUSES.has(req.status)) {
       throw new ActionError("Les actes se génèrent sur une demande soumise (ni brouillon, ni rejetée)")
     }
@@ -247,12 +248,17 @@ export async function generateRequestActsAction(
 }
 
 /** Brouillon d'acte verrouillé, avec sa demande. */
-async function lockDraft(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], actPublicId: string) {
+async function lockDraft(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  actPublicId: string,
+  me: { id: string; role: string }
+) {
   const [act] = await tx.select().from(requestAct).where(eq(requestAct.publicId, actPublicId)).limit(1).for("update")
   if (!act) throw new ActionError("Acte introuvable")
   if (act.status !== "draft") throw new ActionError("Cet acte a déjà été publié")
   const [req] = await tx.select().from(request).where(eq(request.id, act.requestId)).limit(1)
-  if (!req) throw new ActionError("Demande introuvable")
+  // Demande assignée à un autre agent : même réponse qu'un acte inexistant (D9).
+  if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Acte introuvable")
   return { act, req }
 }
 
@@ -274,7 +280,7 @@ export async function updateRequestActAction(raw: z.input<typeof updateSchema>):
     const content = input.content.replace(/\r\n?/g, "\n")
 
     const { requestPublicId, missing } = await db.transaction(async (tx) => {
-      const { act, req } = await lockDraft(tx, input.id)
+      const { act, req } = await lockDraft(tx, input.id, me)
       const stillMissing = remainingMissing(content, act.missing)
       await tx
         .update(requestAct)
@@ -307,7 +313,7 @@ export async function discardRequestActAction(id: string): Promise<ActionResult>
     const actId = publicIdSchema.parse(id)
 
     const requestPublicId = await db.transaction(async (tx) => {
-      const { act, req } = await lockDraft(tx, actId)
+      const { act, req } = await lockDraft(tx, actId, me)
       await tx.delete(requestAct).where(eq(requestAct.id, act.id))
       await createAuditLog(
         {
@@ -346,12 +352,12 @@ export async function publishRequestActAction(raw: z.input<typeof publishSchema>
     const input = publishSchema.parse(raw)
 
     const [row] = await db
-      .select({ act: requestAct, requestPublicId: request.publicId, status: request.status })
+      .select({ act: requestAct, requestPublicId: request.publicId, status: request.status, assignedTo: request.assignedTo })
       .from(requestAct)
       .innerJoin(request, eq(request.id, requestAct.requestId))
       .where(eq(requestAct.publicId, input.id))
       .limit(1)
-    if (!row) throw new ActionError("Acte introuvable")
+    if (!row || !canStaffAccessRequest(me, row)) throw new ActionError("Acte introuvable")
     const { act } = row
     if (act.status !== "draft") throw new ActionError("Cet acte a déjà été publié")
     if (!DELIVERABLE_STATUSES.has(row.status)) {
@@ -374,7 +380,7 @@ export async function publishRequestActAction(raw: z.input<typeof publishSchema>
     let outcome
     try {
       outcome = await db.transaction(async (tx) => {
-        const { act: locked, req } = await lockDraft(tx, input.id)
+        const { act: locked, req } = await lockDraft(tx, input.id, me)
         // Texte modifié pendant la construction du fichier : on ne publie pas une version périmée.
         if (locked.updatedAt.getTime() !== act.updatedAt.getTime()) {
           throw new ActionError("L'acte a été modifié entre-temps : relisez-le puis publiez à nouveau")

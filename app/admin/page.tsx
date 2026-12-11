@@ -8,8 +8,7 @@ import {
   Clock,
   AlertTriangle,
   ArrowRight,
-  UserCheck,
-} from "lucide-react"
+  } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { adminGetStats, adminGetRequests } from "@/lib/admin-queries"

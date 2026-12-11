@@ -437,7 +437,7 @@ Les changements de statut et les messages d'agent ne déclenchent aucun e-mail (
 
 | Élément | État | Recommandation |
 |---|---|---|
-| Lint | ✅ ESLint 9 + `eslint-config-next` (Phase 1) | Traiter les 12 avertissements |
+| Lint | ✅ ESLint 9 + `eslint-config-next` (Phase 1) ; ✅ 0 avertissement (lot H) | — |
 | Formatage | Prettier configuré, pas encore appliqué | `pnpm format` dans un commit dédié, puis `lint-staged` |
 | Typecheck | ✅ Vérifié au build + `pnpm typecheck` (Phase 0) | Intégrer à la CI |
 | Tests unitaires | ✅ Vitest (Phase 3) | Vitest : `lib/roles.ts`, `lib/status.ts`, `lib/fedapay.ts` (montants, idempotence), validation webhook |
@@ -530,7 +530,7 @@ Migration `drizzle/0003_phase2-product.sql` : colonnes de suivi (réponses, rés
 
 Dépendances : Vitest 4.1.12 (une version antérieure, dépendance pair de better-auth, apportait 2 vulnérabilités critiques). `pnpm audit --prod` : 1 modérée (esbuild via drizzle-kit, outil de développement).
 
-**Reste ouvert** : 16 avertissements ESLint (imports inutilisés), application de Prettier dans un commit dédié, désactivation avant hydratation à étendre aux autres formulaires, branchement d'un moniteur externe sur `/api/health`, éventuel Sentry.
+**Reste ouvert** : application de Prettier dans un commit dédié, branchement d'un moniteur externe sur `/api/health` (configuration hors code), éventuel Sentry. *(✅ lot H : avertissements ESLint corrigés, `useHydrated()` étendu aux formulaires client restants ; les formulaires serveur — paiement simulé, désinscription — et ceux des boîtes de dialogue n'en ont pas besoin.)*
 
 ---
 

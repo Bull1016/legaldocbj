@@ -493,7 +493,11 @@ Réalisé : `lib/entitlements.ts` (abonnement actif non échu, meilleure offre s
 
 ---
 
-## Lot H — Conformité APDP et dette restante
+## Lot H — Conformité APDP et dette restante — 🚧 réalisé sur `dev`, PR à ouvrir
+
+Réalisé : D9 (`lib/request-access.ts`, permission `requests.view.assigned` : listes, détail, actions, messages, téléchargements, reçus, jeton de dépôt ; un agent ne s'assigne qu'à lui-même), export (`/api/account/export`, ZIP JSON + fichiers, 1 toutes les 10 min, journalisé), suppression du compte (`/dashboard/donnees` → mot de passe → lien e-mail 1 h → `/compte/suppression`, clic obligatoire ; refusée pendant une démarche en cours et pour le personnel ; anonymisation partagée avec le cron), page Confidentialité alignée, 0 avertissement ESLint, `useHydrated()` sur les formulaires restants. Migration 0014.
+
+**Reste** : moniteur externe sur `/api/health` (configuration), Prettier dans un commit dédié (non lancé : à faire quand les PR A–H seront fusionnées, pour ne pas les mettre en conflit), adresse `dpo@legaldoc.bj` et nom exact de l'hébergeur de la base à confirmer sur la page Confidentialité.
 
 - **Export des données** du compte (JSON + pièces, archive téléchargeable, journalisé).
 - **Suppression du compte** à la demande : anonymisation identique au cron, sauf `legalHold` et pièces comptables conservées 10 ans ; confirmation par mot de passe et e-mail.
@@ -534,4 +538,4 @@ Chaque sous-lot n'est fusionné que si :
 | E2 Signature électronique | ⏳ | — | — |
 | F Catalogue et SEO | 🚧 réalisé sur `dev` : migration 0011 à appliquer, catalogue à faire valider par un juriste, équipe et témoignages à saisir, PR à faire | — | 2026-12-11 |
 | G Droits des abonnements | 🚧 réalisé sur `dev` : migrations 0012/0013 à appliquer, formules incluses à marquer, refus des consultations sans abonnement à confirmer, PR et E2E à faire | — | 2026-12-11 |
-| H Conformité et dette | ⏳ | — | — |
+| H Conformité et dette | 🚧 réalisé sur `dev` : migration 0014 à appliquer, moniteur `/api/health` et Prettier restants, PR et E2E à faire | — | 2026-12-11 |

@@ -6,11 +6,14 @@ import { buildInvoicePdf, invoiceFileName } from "@/lib/invoice-pdf"
 import { logger } from "@/lib/logger"
 import { parsePublicId } from "@/lib/public-id"
 import { isStaff } from "@/lib/roles"
+import { canStaffAccessRequest, seesAllRequests } from "@/lib/request-access"
+import { request } from "@/lib/db/schema"
 import { getSessionUser } from "@/lib/session"
 
 /**
  * Reçu PDF d'un paiement, désigné par son UUID public, généré à la demande.
- * Accès : le client payeur ou le personnel. Chaque téléchargement est journalisé.
+ * Accès : le client payeur, un admin, ou un agent pour le reçu d'une demande qu'il peut
+ * traiter (D9). Chaque téléchargement est journalisé.
  */
 export async function GET(
   incomingRequest: Request,
@@ -29,7 +32,7 @@ export async function GET(
 
   const [row] = await db.select().from(invoice).where(eq(invoice.publicId, publicId)).limit(1)
   // Même réponse pour un reçu inexistant et celui d'un autre client.
-  if (!row || (row.userId !== user.id && !isStaff(user.role))) {
+  if (!row || (row.userId !== user.id && !(await staffCanReadInvoice(user, row.requestId)))) {
     return new NextResponse("Reçu introuvable", { status: 404 })
   }
 
@@ -62,4 +65,12 @@ export async function GET(
       "X-Content-Type-Options": "nosniff",
     },
   })
+}
+
+async function staffCanReadInvoice(user: { id: string; role: string }, requestId: number | null) {
+  if (!isStaff(user.role)) return false
+  if (seesAllRequests(user)) return true
+  if (requestId === null) return false
+  const [req] = await db.select({ assignedTo: request.assignedTo }).from(request).where(eq(request.id, requestId)).limit(1)
+  return Boolean(req && canStaffAccessRequest(user, req))
 }

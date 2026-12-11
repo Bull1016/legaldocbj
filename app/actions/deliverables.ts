@@ -9,6 +9,7 @@ import { ActionError, runAction } from "@/lib/actions"
 import type { ActionResult } from "@/lib/action-result"
 import { createAuditLog } from "@/lib/audit"
 import { requireStaff } from "@/lib/authz"
+import { canStaffAccessRequest } from "@/lib/request-access"
 import { DELIVERABLE_STATUSES, insertDeliverable } from "@/lib/deliverables"
 import { notifyDeliverableAvailable } from "@/lib/notifications"
 import { publicIdSchema } from "@/lib/public-id"
@@ -59,7 +60,7 @@ export async function addDeliverableAction(input: {
         .where(eq(request.publicId, data.requestId))
         .limit(1)
         .for("update")
-      if (!req) throw new ActionError("Demande introuvable")
+      if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Demande introuvable")
       if (!DELIVERABLE_STATUSES.has(req.status)) {
         throw new ActionError("Impossible de déposer un document sur un brouillon ou une demande rejetée")
       }
@@ -118,12 +119,18 @@ export async function archiveDeliverableAction(id: string): Promise<ActionResult
 
       // Verrou sur la demande : sérialise avec le passage à « Terminée ».
       const [req] = await tx
-        .select({ id: request.id, publicId: request.publicId, reference: request.reference, status: request.status })
+        .select({
+          id: request.id,
+          publicId: request.publicId,
+          reference: request.reference,
+          status: request.status,
+          assignedTo: request.assignedTo,
+        })
         .from(request)
         .where(eq(request.id, target.requestId))
         .limit(1)
         .for("update")
-      if (!req) throw new ActionError("Demande introuvable")
+      if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Demande introuvable")
       if (target.archivedAt) throw new ActionError("Ce document a déjà été retiré")
 
       if (req.status === "completed") {

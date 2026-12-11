@@ -15,6 +15,7 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 | `cron/data-retention`, `cron/daily` | Protégées par `CRON_SECRET`, planifiées dans `vercel.json` |
 | `unsubscribe` | Désinscription des relances par jeton : **POST** seulement (bouton de `/desinscription`, un clic RFC 8058) ; GET redirige vers la page sans rien changer |
 | `health` | Sonde de disponibilité |
+| `account/export` | Export ZIP des données du compte connecté (lot H) : `donnees.json` + fichiers, 1 toutes les 10 min (429), journalisé (`ACCOUNT_DATA_EXPORTED`) |
 
 ## Webhook FedaPay (fait foi)
 
@@ -25,10 +26,11 @@ Chargé quand on touche aux routes API. Le contexte général est dans [`app/CLA
 ## Crons
 
 - `/api/cron/daily` : expiration des abonnements, rappels d'échéance (abonnement J-5, obligations J-7), reçus manquants des paiements approuvés (`issueMissingInvoices`), relance des brouillons non payés (`sendDraftReminders`, J+1 puis J+3).
-- `/api/cron/data-retention` : pièces, documents finaux, messages et actes générés des demandes clôturées supprimés après 5 ans, comptes inactifs anonymisés après 3 ans, paiements supprimés après 10 ans avec leur reçu (cascade), sauf `legalHold`.
+- `/api/cron/data-retention` : pièces, documents finaux, messages et actes générés des demandes clôturées supprimés après 5 ans, comptes inactifs anonymisés après 3 ans (`anonymizeUser`, partagée avec la suppression à la demande), paiements supprimés après 10 ans avec leur reçu (cascade), sauf `legalHold`.
 
 ## Règles
 
+- Personnel et demandes (D9) : `documents`, `acts`, `invoices` et le jeton `deliverables/` de `uploads` vérifient `canStaffAccessRequest` (`lib/request-access.ts`) ; un agent reçoit 404 pour une demande d'un autre agent. Reçu d'abonnement : client payeur ou admin.
 - Identifiants dans les URL : `publicId` uniquement (`parsePublicId`, `notFound()` si invalide).
 - Logs : `logger.*` (`lib/logger.ts`), jamais `console.*`.
 - Toute correction touchant webhook, cron ou droits d'accès s'accompagne d'un test (voir [`tests/CLAUDE.md`](../../tests/CLAUDE.md)).

@@ -414,6 +414,17 @@ export const emailPreference = pgTable("email_preference", {
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 })
 
+// Demande de suppression de compte (lot H) : confirmée par mot de passe, puis par le lien
+// reçu par e-mail. Seule l'empreinte SHA-256 du jeton est stockée ; usage unique, 1 heure.
+export const accountDeletionRequest = pgTable("account_deletion_request", {
+  userId: text("userId")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  tokenHash: text("tokenHash").notNull().unique(),
+  expiresAt: timestamp("expiresAt").notNull(),
+  createdAt: timestamp("createdAt").notNull().defaultNow(),
+})
+
 // Submitted values for each field of a request (text or file).
 // fieldId n'a pas de clé étrangère : des valeurs historiques pointent vers des
 // champs supprimés avant l'archivage (audit B5).

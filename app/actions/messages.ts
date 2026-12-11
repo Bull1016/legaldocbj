@@ -11,6 +11,7 @@ import { staffNeedsTwoFactor } from "@/lib/authz"
 import { canMessageOnStatus, notifyMessageRecipient } from "@/lib/messages"
 import { publicIdSchema } from "@/lib/public-id"
 import { isStaff } from "@/lib/roles"
+import { canStaffAccessRequest } from "@/lib/request-access"
 import { requireUser, type SessionUser } from "@/lib/session"
 
 // Messagerie client ↔ personnel sur une demande (A3).
@@ -46,11 +47,12 @@ async function requireMessagingAccess(me: SessionUser, requestPublicId: string) 
     throw new ActionError("Activez la vérification en deux étapes pour accéder au back-office")
   }
   const [req] = await db
-    .select({ id: request.id, publicId: request.publicId, userId: request.userId, status: request.status })
+    .select({ id: request.id, publicId: request.publicId, userId: request.userId, status: request.status, assignedTo: request.assignedTo })
     .from(request)
     .where(eq(request.publicId, requestPublicId))
     .limit(1)
-  if (!req || (!staff && req.userId !== me.id)) throw new ActionError("Demande introuvable")
+  // Personnel : demande assignée ou non assignée seulement pour un agent (D9).
+  if (!req || (staff ? !canStaffAccessRequest(me, req) : req.userId !== me.id)) throw new ActionError("Demande introuvable")
   return { me, staff, req }
 }
 

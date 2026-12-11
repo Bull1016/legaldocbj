@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { auditLog, request, requestDeliverable, requestValue } from "@/lib/db/schema"
 import { isStaff } from "@/lib/roles"
+import { canStaffAccessRequest } from "@/lib/request-access"
 import { getSessionUser } from "@/lib/session"
 import { isDeliverableUploadType } from "@/lib/uploads"
 import { parsePublicId } from "@/lib/public-id"
@@ -32,6 +33,7 @@ async function findDownloadTarget(
       rowId: requestValue.id,
       requestId: request.id,
       ownerId: request.userId,
+      assignedTo: request.assignedTo,
       fileUrl: requestValue.fileUrl,
       fileName: requestValue.fileName,
     })
@@ -40,7 +42,7 @@ async function findDownloadTarget(
     .where(eq(requestValue.publicId, publicId))
     .limit(1)
   if (value) {
-    return value.ownerId === user.id || staff ? { kind: "request_value", ...value } : null
+    return value.ownerId === user.id || (staff && canStaffAccessRequest(user, value)) ? { kind: "request_value", ...value } : null
   }
 
   const [deliverable] = await db
@@ -48,6 +50,7 @@ async function findDownloadTarget(
       rowId: requestDeliverable.id,
       requestId: request.id,
       ownerId: request.userId,
+      assignedTo: request.assignedTo,
       fileUrl: requestDeliverable.fileUrl,
       fileName: requestDeliverable.fileName,
     })
@@ -59,7 +62,8 @@ async function findDownloadTarget(
         : and(eq(requestDeliverable.publicId, publicId), isNull(requestDeliverable.archivedAt))
     )
     .limit(1)
-  if (deliverable && (deliverable.ownerId === user.id || staff)) {
+  // Personnel : un agent ne lit que les demandes assignées ou non assignées (D9).
+  if (deliverable && (deliverable.ownerId === user.id || (staff && canStaffAccessRequest(user, deliverable)))) {
     return { kind: "request_deliverable", ...deliverable }
   }
   return null

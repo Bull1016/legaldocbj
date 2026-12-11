@@ -6,6 +6,7 @@ import { documentType, request, requestMessage, requestMessageNotification, user
 import { logger } from "@/lib/logger"
 import { notifyNewRequestMessage } from "@/lib/notifications"
 import { isStaff } from "@/lib/roles"
+import { staffRequestScope, type StaffViewer } from "@/lib/request-access"
 
 // Messagerie client ↔ personnel sur une demande (A3). Les actions sont dans
 // app/actions/messages.ts ; ce module regroupe lectures et e-mails regroupés.
@@ -74,12 +75,13 @@ export async function countUnreadMessagesForClient(userId: string) {
   return row?.value ?? 0
 }
 
-/** Messages de clients non lus par le personnel (navigation du back-office). */
-export async function countUnreadMessagesForStaff() {
+/** Messages de clients non lus par le personnel (navigation du back-office), demandes visibles seulement (D9). */
+export async function countUnreadMessagesForStaff(viewer: StaffViewer) {
   const [row] = await db
     .select({ value: count() })
     .from(requestMessage)
-    .where(and(eq(requestMessage.authorRole, "client"), isNull(requestMessage.readByStaffAt)))
+    .innerJoin(request, eq(request.id, requestMessage.requestId))
+    .where(and(eq(requestMessage.authorRole, "client"), isNull(requestMessage.readByStaffAt), staffRequestScope(viewer)))
   return row?.value ?? 0
 }
 
@@ -97,9 +99,10 @@ export type Conversation = {
 
 /**
  * Demandes ayant au moins un message, la plus récemment active d'abord.
- * `clientId` restreint aux demandes d'un client ; sinon toutes (personnel).
+ * `clientId` restreint aux demandes d'un client ; `staff` : les demandes visibles par ce
+ * membre du personnel (toutes pour un admin, assignées + non assignées pour un agent, D9).
  */
-export async function listConversations(viewer: { clientId: string } | { staff: true }): Promise<Conversation[]> {
+export async function listConversations(viewer: { clientId: string } | { staff: StaffViewer }): Promise<Conversation[]> {
   const forClient = "clientId" in viewer
   const unreadCondition = forClient
     ? sql`${requestMessage.authorRole} <> 'client' and ${requestMessage.readByClientAt} is null`
@@ -121,7 +124,7 @@ export async function listConversations(viewer: { clientId: string } | { staff: 
     .innerJoin(request, eq(request.id, requestMessage.requestId))
     .innerJoin(documentType, eq(documentType.id, request.documentTypeId))
     .leftJoin(user, eq(user.id, request.userId))
-    .where(forClient ? eq(request.userId, viewer.clientId) : undefined)
+    .where(forClient ? eq(request.userId, viewer.clientId) : staffRequestScope(viewer.staff))
     .groupBy(request.id, documentType.name, user.name)
     .orderBy(desc(lastMessageAt))
     .limit(200)

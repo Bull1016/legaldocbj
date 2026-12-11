@@ -5,8 +5,8 @@ import { listConversations } from "@/lib/messages"
 export const dynamic = "force-dynamic"
 
 export default async function AdminMessagesPage() {
-  await getStaffPageUser("/admin/messages")
-  const conversations = await listConversations({ staff: true })
+  const me = await getStaffPageUser("/admin/messages")
+  const conversations = await listConversations({ staff: me })
   const unread = conversations.filter((c) => c.unread > 0)
   const read = conversations.filter((c) => c.unread === 0)
 

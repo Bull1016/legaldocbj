@@ -11,6 +11,7 @@ import { createAuditLog } from "@/lib/audit"
 import { resolveCategory } from "@/lib/category-store"
 import { notifyDeliverableAvailable, notifyRequestStatusChanged } from "@/lib/notifications"
 import { requireAdmin, requireStaff } from "@/lib/authz"
+import { canStaffAccessRequest, canStaffAssign } from "@/lib/request-access"
 import { publicIdSchema } from "@/lib/public-id"
 import { ROLES, isStaff } from "@/lib/roles"
 import { REQUEST_STATUSES, STATUS_LABELS, canStaffTransition, type RequestStatus } from "@/lib/status"
@@ -45,7 +46,7 @@ export async function adminUpdateRequestStatus(
     const notification = await db.transaction(async (tx) => {
       // Verrou : sérialise avec le retrait d'un document final (archiveDeliverableAction).
       const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1).for("update")
-      if (!req) throw new ActionError("Demande introuvable")
+      if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Demande introuvable")
       if (!canStaffTransition(req.status, input.status)) {
         throw new ActionError(
           `Transition impossible : ${STATUS_LABELS[req.status as RequestStatus] ?? req.status} → ${STATUS_LABELS[input.status]}`
@@ -162,9 +163,12 @@ export async function adminAssignRequest(id: string, assignedToId: string | null
     const input = assignSchema.parse({ id, assignedToId })
 
     await db.transaction(async (tx) => {
-      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1)
-      if (!req) throw new ActionError("Demande introuvable")
+      const [req] = await tx.select().from(request).where(eq(request.publicId, input.id)).limit(1).for("update")
+      if (!req || !canStaffAccessRequest(me, req)) throw new ActionError("Demande introuvable")
       if (req.assignedTo === input.assignedToId) return
+      if (!canStaffAssign(me, input.assignedToId)) {
+        throw new ActionError("Un agent ne peut prendre une demande que pour lui-même ou la remettre dans la file")
+      }
 
       let assigneeName = "Non assigné"
       if (input.assignedToId) {

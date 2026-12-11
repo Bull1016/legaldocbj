@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { FolderOpen, Eye, User, Calendar, Tag, Receipt } from "lucide-react"
+import { FolderOpen, Eye, Receipt } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import {

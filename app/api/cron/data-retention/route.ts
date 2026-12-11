@@ -12,9 +12,9 @@ import { NextResponse } from "next/server"
 import { alertOps } from "@/lib/alerts"
 import { logger } from "@/lib/logger"
 import { createAuditLog } from "@/lib/audit"
+import { anonymizeUser } from "@/lib/account-deletion"
 import { db } from "@/lib/db"
 import {
-  account,
   payment,
   request,
   requestAct,
@@ -22,9 +22,7 @@ import {
   requestMessage,
   requestValue,
   session,
-  twoFactor,
   user,
-  verification,
 } from "@/lib/db/schema"
 
 const BATCH_SIZE = 500
@@ -133,24 +131,8 @@ async function run(incomingRequest: Request) {
     .limit(BATCH_SIZE)
 
   for (const inactiveUser of inactiveUsers) {
-    await db.transaction(async (tx) => {
-      await tx.delete(account).where(eq(account.userId, inactiveUser.id))
-      await tx.delete(session).where(eq(session.userId, inactiveUser.id))
-      await tx.delete(twoFactor).where(eq(twoFactor.userId, inactiveUser.id))
-      await tx.delete(verification).where(eq(verification.identifier, inactiveUser.email))
-      await tx
-        .update(user)
-        .set({
-          name: "Compte anonymisé",
-          email: `anonymized-${crypto.randomUUID()}@invalid.local`,
-          image: null,
-          role: "client",
-          twoFactorEnabled: false,
-          twoFactorSecret: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(user.id, inactiveUser.id))
-    })
+    // Même anonymisation que la suppression du compte à la demande (lib/account-deletion.ts).
+    await db.transaction((tx) => anonymizeUser(tx, inactiveUser))
   }
 
   const expiredPayments = await db

@@ -23,6 +23,9 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   RESOURCE_ARTICLE_SAVED: "Article enregistré",
   RESOURCE_ARTICLE_ARCHIVED: "Article supprimé (archivé)",
   CATEGORY_CREATED: "Catégorie créée",
+  ACCOUNT_DATA_EXPORTED: "Données du compte exportées",
+  ACCOUNT_DELETION_REQUESTED: "Suppression de compte demandée",
+  ACCOUNT_DELETED: "Compte supprimé (anonymisé)",
 }
 
 export function auditActionLabel(action: string) {

@@ -11,7 +11,7 @@ import { getAdminPageUser } from "@/lib/authz"
 import { PAGE_SIZE, adminCountUsers, adminGetUsers } from "@/lib/admin-queries"
 import { Pagination, parsePage } from "@/components/pagination"
 import { UserRoleSelect } from "@/components/user-role-select"
-import { Users, ShieldAlert } from "lucide-react"
+import { Users } from "lucide-react"
 
 export const dynamic = "force-dynamic"
 

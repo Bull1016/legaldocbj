@@ -237,3 +237,28 @@ export async function notifyNewRequestMessage(input: {
     )
   )
 }
+
+/** Lien de confirmation de la suppression du compte (lot H), valable une heure. */
+export async function notifyAccountDeletionConfirmation(input: { to: string; name: string; token: string }) {
+  await safeSend(
+    input.to,
+    "Confirmez la suppression de votre compte LegalDoc BJ",
+    layout(
+      "Confirmer la suppression de votre compte",
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>Vous avez demandé la suppression de votre compte. Ce lien est valable une heure. La suppression est définitive : vos pièces, messages et questions seront effacés ; les reçus de paiement sont conservés 10 ans (obligation comptable).</p><p>Si vous n'êtes pas à l'origine de cette demande, ignorez ce message et changez votre mot de passe.</p>`,
+      { href: appUrl(`/compte/suppression?jeton=${encodeURIComponent(input.token)}`), label: "Confirmer la suppression" }
+    )
+  )
+}
+
+/** Confirmation envoyée à l'ancienne adresse une fois le compte supprimé. */
+export async function notifyAccountDeleted(input: { to: string; name: string }) {
+  await safeSend(
+    input.to,
+    "Votre compte LegalDoc BJ a été supprimé",
+    layout(
+      "Compte supprimé",
+      `<p>Bonjour ${escapeHtml(input.name)},</p><p>Votre compte a été supprimé et vos données personnelles anonymisées. Les reçus de paiement et, le cas échéant, les dossiers soumis à une obligation légale de conservation sont conservés pour la durée prévue par la loi.</p>`
+    )
+  )
+}

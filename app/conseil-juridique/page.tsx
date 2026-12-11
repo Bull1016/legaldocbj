@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import Link from "next/link"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
@@ -28,6 +29,7 @@ export default function ConseilJuridiquePage() {
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState("")
   const [quotaReached, setQuotaReached] = useState(false)
+  const hydrated = useHydrated()
   const [formData, setFormData] = useState({
     subject: "",
     category: "Droit des Sociétés / OHADA",
@@ -174,7 +176,7 @@ export default function ConseilJuridiquePage() {
                         abonnements
                       </Link>
                     </span>
-                    <Button type="submit" disabled={loading} className="font-semibold gap-2">
+                    <Button type="submit" disabled={loading || !hydrated} className="font-semibold gap-2">
                       {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Envoyer ma demande
                     </Button>
                   </CardFooter>

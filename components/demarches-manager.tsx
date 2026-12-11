@@ -1,5 +1,6 @@
 "use client"
 
+import { useHydrated } from "@/lib/use-hydrated"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -55,6 +56,7 @@ export function DemarchesManager({
   const [formOpen, setFormOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const hydrated = useHydrated()
 
   const [name, setName] = useState("")
   const [slug, setSlug] = useState("")
@@ -283,7 +285,7 @@ export function DemarchesManager({
             </div>
 
             <div className="flex gap-3 pt-2">
-              <Button type="submit" disabled={loading} className="gap-1.5">
+              <Button type="submit" disabled={!hydrated || loading} className="gap-1.5">
                 <Save className="h-4 w-4" /> {loading ? "Enregistrement..." : "Sauvegarder"}
               </Button>
               <Button type="button" variant="outline" onClick={closeForm}>

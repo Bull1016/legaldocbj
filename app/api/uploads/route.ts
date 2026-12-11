@@ -5,6 +5,7 @@ import { staffNeedsTwoFactor } from "@/lib/authz"
 import { db } from "@/lib/db"
 import { request } from "@/lib/db/schema"
 import { isStaff } from "@/lib/roles"
+import { canStaffAccessRequest } from "@/lib/request-access"
 import { getSessionUser } from "@/lib/session"
 import {
   ALLOWED_UPLOAD_TYPES,
@@ -76,11 +77,11 @@ async function authorizeUploadPath(
     const requestPublicId = parseDeliverablePathname(pathname)
     if (!requestPublicId) throw new Error("Chemin de téléversement non autorisé")
     const [target] = await db
-      .select({ id: request.id })
+      .select({ id: request.id, assignedTo: request.assignedTo })
       .from(request)
       .where(eq(request.publicId, requestPublicId))
       .limit(1)
-    if (!target) throw new Error("Demande introuvable")
+    if (!target || !canStaffAccessRequest(user, target)) throw new Error("Demande introuvable")
     return Object.keys(DELIVERABLE_UPLOAD_TYPES)
   }
 

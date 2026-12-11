@@ -9,6 +9,7 @@ import { requireAdmin, requireStaff } from "@/lib/authz"
 import type { CategoryDomain } from "@/lib/categories"
 import { listCategories } from "@/lib/category-store"
 import { getActiveSubscription, prioritySql } from "@/lib/entitlements"
+import { canStaffAccessRequest, canStaffAssign, staffRequestScope } from "@/lib/request-access"
 import { planEntitlements, planName } from "@/lib/plans"
 
 /** Demandes encore à traiter : la priorité des abonnés n'ordonne que celles-ci (lot G). */
@@ -21,10 +22,11 @@ const OPEN_ADVICE_STATUSES = ["pending", "assigned"] as const
 export const PAGE_SIZE = 50
 
 export async function adminGetStats() {
-  await requireStaff()
+  const me = await requireStaff()
 
+  // Agent : ses demandes et la file « non assignées » (D9).
   const [byStatus, [totalUsers], [totalTypes]] = await Promise.all([
-    db.select({ status: request.status, value: count() }).from(request).groupBy(request.status),
+    db.select({ status: request.status, value: count() }).from(request).where(staffRequestScope(me)).groupBy(request.status),
     db.select({ value: count() }).from(user),
     db.select({ value: count() }).from(documentType),
   ])
@@ -45,7 +47,7 @@ export async function adminGetStats() {
 }
 
 export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limit?: number; offset?: number } = {}) {
-  await requireStaff()
+  const me = await requireStaff()
 
   return db
     .select({
@@ -67,6 +69,7 @@ export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limi
     .from(request)
     .leftJoin(documentType, eq(request.documentTypeId, documentType.id))
     .leftJoin(user, eq(request.userId, user.id))
+    .where(staffRequestScope(me))
     // File triée par offre : demandes à traiter des clients prioritaires d'abord.
     .orderBy(desc(sql`(${prioritySql(request.userId)} and ${inArray(request.status, [...OPEN_REQUEST_STATUSES])})`), desc(request.createdAt))
     .limit(limit)
@@ -74,16 +77,17 @@ export async function adminGetRequests({ limit = PAGE_SIZE, offset = 0 }: { limi
 }
 
 export async function adminCountRequests() {
-  await requireStaff()
-  const [row] = await db.select({ value: count() }).from(request)
+  const me = await requireStaff()
+  const [row] = await db.select({ value: count() }).from(request).where(staffRequestScope(me))
   return row?.value ?? 0
 }
 
 export async function adminGetRequestDetail(publicId: string) {
-  await requireStaff()
+  const me = await requireStaff()
 
   const [req] = await db.select().from(request).where(eq(request.publicId, publicId)).limit(1)
-  if (!req) return null
+  // Demande assignée à un autre agent : introuvable pour celui-ci (D9).
+  if (!req || !canStaffAccessRequest(me, req)) return null
   const id = req.id
 
   const [[docType], [client], values, events, assignees, deliverables, invoices, messages] = await Promise.all([
@@ -132,7 +136,8 @@ export async function adminGetRequestDetail(publicId: string) {
     client,
     values,
     events,
-    assignees,
+    // Un agent ne peut assigner qu'à lui-même (ou remettre dans la file).
+    assignees: assignees.filter((a) => canStaffAssign(me, a.id)),
     deliverables,
     invoices,
     messages,

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 import { parsePublicId } from "@/lib/public-id"
 import Link from "next/link"
-import { ArrowLeft, LayoutDashboard, FilePlus2 } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { clientNav } from "@/components/client-nav"
