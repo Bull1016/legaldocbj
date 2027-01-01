@@ -27,7 +27,7 @@ jobs:
     env:
       DATABASE_URL: postgres://ci:ci@localhost:5432/ci
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -63,7 +63,7 @@ jobs:
       E2E_DATABASE_URL: postgresql://test:test@localhost:5432/legaldoc_e2e
       DATABASE_URL: postgresql://test:test@localhost:5432/legaldoc_e2e
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
